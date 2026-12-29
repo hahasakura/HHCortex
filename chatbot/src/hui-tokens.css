@@ -1,0 +1,66 @@
+/* --hui-* tokens for the workbench. web/ declares them in web/app/harness-ui.css,
+ * which the workbench does not load; web/app/hui-controls.css and
+ * harness-controls.css only reference them. Keep the values in sync. */
+:root {
+  --hui-accent: #245BE7;
+  --hui-accent-hover: #5B84ED;
+  --hui-accent-soft: #EAF0FF;
+  --hui-text: #141C30;
+  --hui-muted: #596277;
+  --hui-secondary: #475168;
+  --hui-tertiary: #8993A5;
+  --hui-border: #E9EBF0;
+  --hui-border-soft: #EFF1F5;
+  --hui-border-strong: #CBCEDA;
+  --hui-canvas: #F5F7FB;
+  --hui-soft: #F7F9FD;
+  --hui-surface: #FFFFFF;
+  --hui-stage: #F7F9FD;
+  --hui-on-accent: #FFFFFF;
+  --hui-panel-shadow: 0 1px 2px rgba(20, 28, 48, .04), 0 1px 3px rgba(20, 28, 48, .06);
+  --hui-card-shadow: 0 1px 2px rgba(20, 28, 48, .04), 0 4px 12px rgba(20, 28, 48, .06);
+  --hui-popover-shadow: 0 8px 24px rgba(20, 28, 48, .12), 0 2px 6px rgba(20, 28, 48, .06);
+  --hui-ind-shadow: 0 1px 3px rgba(20, 28, 48, .04), 0 2px 5px rgba(20, 28, 48, .024);
+  --hui-info: #245BE7;
+  --hui-success: #047857;
+  --hui-error: #BF2037;
+  --hui-warn: #B45309;
+  --hui-neutral: #596277;
+  --hui-tip: #141C30;
+  --hui-tip-text: #FFFFFF;
+  --hui-scrim: rgba(11, 16, 32, .32);
+  --hui-ease-flow: cubic-bezier(.16, 1, .3, 1);
+  --hui-sans: AlibabaSans, "Alibaba Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --hui-mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+  --hui-z-popover: 9999;
+  --hui-z-tooltip: 10050;
+}
+html[data-theme="dark"] {
+  --hui-accent: #6C91FF;
+  --hui-accent-hover: #8FB0FF;
+  --hui-accent-soft: #1B2A55;
+  --hui-text: rgba(255, 255, 255, .88);
+  --hui-muted: rgba(255, 255, 255, .45);
+  --hui-secondary: rgba(255, 255, 255, .65);
+  --hui-tertiary: rgba(255, 255, 255, .30);
+  --hui-border: #2A3247;
+  --hui-border-soft: rgba(255, 255, 255, .06);
+  --hui-border-strong: #3B4660;
+  --hui-canvas: #0B1020;
+  --hui-soft: #1A2236;
+  --hui-surface: #141A2A;
+  --hui-stage: #1A2236;
+  --hui-on-accent: #0B1020;
+  --hui-panel-shadow: 0 1px 2px rgba(0, 0, 0, .18), 0 1px 3px rgba(0, 0, 0, .14);
+  --hui-card-shadow: 0 1px 2px rgba(0, 0, 0, .2), 0 6px 18px rgba(0, 0, 0, .22);
+  --hui-popover-shadow: 0 16px 44px rgba(0, 0, 0, .32), 0 3px 10px rgba(0, 0, 0, .12);
+  --hui-ind-shadow: 0 1px 3px rgba(0, 0, 0, .4);
+  --hui-info: #8FB0FF;
+  --hui-success: #34D399;
+  --hui-error: #FF6B7A;
+  --hui-warn: #FBBF24;
+  --hui-neutral: rgba(255, 255, 255, .45);
+  --hui-tip: #F5F7FB;
+  --hui-tip-text: #0B1020;
+  --hui-scrim: rgba(0, 0, 0, .5);
+}

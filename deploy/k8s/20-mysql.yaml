@@ -1,0 +1,97 @@
+# MySQL 8.4（镜像与旧 loopforge 部署一致，node02 已有缓存）。
+# 依赖 Secret hhcortex-mysql（由 deploy/k8s/deploy.sh 生成）：
+#   MYSQL_ROOT_PASSWORD / MYSQL_PASSWORD / MYSQL_USER=hhcortex / MYSQL_DATABASE=hhcortex
+apiVersion: v1
+kind: Service
+metadata:
+  name: hhcortex-mysql
+  namespace: hhcortex
+  labels:
+    app.kubernetes.io/name: hhcortex-mysql
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: hhcortex-mysql
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: mysql
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: hhcortex-mysql
+  namespace: hhcortex
+  labels:
+    app.kubernetes.io/name: hhcortex-mysql
+spec:
+  replicas: 1
+  serviceName: hhcortex-mysql
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hhcortex-mysql
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hhcortex-mysql
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: k8s-node02
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: mysql
+          image: docker.m.daocloud.io/library/mysql:8.4.13
+          imagePullPolicy: IfNotPresent
+          args:
+            - --character-set-server=utf8mb4
+            - --collation-server=utf8mb4_unicode_ci
+          envFrom:
+            - secretRef:
+                name: hhcortex-mysql
+          ports:
+            - name: mysql
+              containerPort: 3306
+          startupProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - MYSQL_PWD="$MYSQL_PASSWORD" mysql --protocol=tcp -h 127.0.0.1 -u hhcortex -D hhcortex -e "SELECT 1" >/dev/null
+            failureThreshold: 60
+            periodSeconds: 5
+            timeoutSeconds: 3
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - MYSQL_PWD="$MYSQL_PASSWORD" mysql --protocol=tcp -h 127.0.0.1 -u hhcortex -D hhcortex -e "SELECT 1" >/dev/null
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - MYSQL_PWD="$MYSQL_PASSWORD" mysqladmin --protocol=tcp -h 127.0.0.1 -u hhcortex ping --silent
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1536Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: hhcortex-mysql

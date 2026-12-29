@@ -1,0 +1,73 @@
+"""Platform auth package: SSO client, avatar helpers and signed session cookies."""
+
+from __future__ import annotations
+
+from .client import (
+    DEFAULT_APP_DOMAIN,
+    DEFAULT_AUTH_HOST,
+    DEFAULT_AUTH_URI,
+    DEFAULT_PAAS_ID,
+    DEFAULT_PHOTO_URI,
+    DEFAULT_TIMEOUT,
+    Client,
+    Config,
+    detect_content_type,
+    fallback_guest_user,
+    generate_rio_headers,
+    new_client_from_env,
+)
+from .photo import (
+    CredentialsNotConfiguredError,
+    ErrCredentialsNotConfigured,
+    ErrInvalidUsername,
+    ErrPhotoNotFound,
+    InvalidUsernameError,
+    PhotoCache,
+    PhotoNotFoundError,
+    PhotoRequestError,
+    avatar_url,
+    new_photo_cache,
+    normalize_photo_spec,
+    sanitize_username,
+)
+from .types import (
+    AuthUser,
+    IOAAuthData,
+    IOAAuthResponse,
+    go_json_marshal,
+    parse_signed_user,
+    sign_user,
+)
+
+__all__ = [
+    "DEFAULT_APP_DOMAIN",
+    "DEFAULT_AUTH_HOST",
+    "DEFAULT_AUTH_URI",
+    "DEFAULT_PAAS_ID",
+    "DEFAULT_PHOTO_URI",
+    "DEFAULT_TIMEOUT",
+    "AuthUser",
+    "Client",
+    "Config",
+    "CredentialsNotConfiguredError",
+    "ErrCredentialsNotConfigured",
+    "ErrInvalidUsername",
+    "ErrPhotoNotFound",
+    "IOAAuthData",
+    "IOAAuthResponse",
+    "InvalidUsernameError",
+    "PhotoCache",
+    "PhotoNotFoundError",
+    "PhotoRequestError",
+    "avatar_url",
+    "detect_content_type",
+    "fallback_guest_user",
+    "generate_rio_headers",
+    "go_json_marshal",
+    "new_client_from_env",
+    "new_photo_cache",
+    "normalize_photo_spec",
+    "parse_signed_user",
+    "sanitize_username",
+    "sign_user",
+]

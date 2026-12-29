@@ -1,0 +1,64 @@
+# 一次性 BuildKit Job：用 node02 上的 loopforge-data PVC 里的构建上下文构建并推送 HHCortex 平台镜像。
+# 运行前确认 /var/lib/loopforge/data/bootstrap/hhcortex-20261229/context 已就绪。
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: hhcortex-build-platform
+  namespace: loopforge
+  labels:
+    app.kubernetes.io/managed-by: hhcortex-deploy
+    hhcortex.dev/role: image-build
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: k8s-node02
+      containers:
+        - name: buildkit
+          image: docker.m.daocloud.io/moby/buildkit:v0.20.2
+          imagePullPolicy: IfNotPresent
+          command: ["buildctl-daemonless.sh"]
+          args:
+            - build
+            - --frontend
+            - dockerfile.v0
+            - --local
+            - context=/context
+            - --local
+            - dockerfile=/context
+            - --output
+            - type=image,name=crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261229-r5,push=true
+          securityContext:
+            privileged: true
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "3"
+              memory: 3Gi
+          volumeMounts:
+            - name: data
+              mountPath: /context
+              readOnly: true
+              subPath: bootstrap/hhcortex-20261229/context
+            - name: data
+              mountPath: /var/lib/buildkit
+              subPath: bootstrap/hhcortex-20261229/cache
+            - name: registry
+              mountPath: /root/.docker
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: loopforge-data
+        - name: registry
+          secret:
+            secretName: registry-auth
+            items:
+              - key: .dockerconfigjson
+                path: config.json

@@ -1,0 +1,80 @@
+# 本地静态 PV：数据落在 k8s-node02 的 /var/lib/hhcortex 下（与旧 loopforge 命名空间隔离）。
+# 部署前需先在 node02 上创建目录：
+#   mkdir -p /var/lib/hhcortex/data /var/lib/hhcortex/mysql
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: hhcortex-local-retain
+provisioner: kubernetes.io/no-provisioner
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hhcortex-data-pv
+  labels:
+    app.kubernetes.io/part-of: hhcortex
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes: ["ReadWriteOnce"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hhcortex-local-retain
+  volumeMode: Filesystem
+  local:
+    path: /var/lib/hhcortex/data
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: ["k8s-node02"]
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: hhcortex-mysql-pv
+  labels:
+    app.kubernetes.io/part-of: hhcortex
+spec:
+  capacity:
+    storage: 5Gi
+  accessModes: ["ReadWriteOnce"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: hhcortex-local-retain
+  volumeMode: Filesystem
+  local:
+    path: /var/lib/hhcortex/mysql
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values: ["k8s-node02"]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hhcortex-data
+  namespace: hhcortex
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: hhcortex-local-retain
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hhcortex-mysql
+  namespace: hhcortex
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: hhcortex-local-retain
+  resources:
+    requests:
+      storage: 5Gi

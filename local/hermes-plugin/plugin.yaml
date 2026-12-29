@@ -1,0 +1,9 @@
+name: hhcortex
+version: 0.1.0
+description: "HHCortex Local workflow controls for Hermes Agent"
+author: Tencent HHCortex
+kind: standalone
+platforms:
+  - linux
+  - macos
+  - windows

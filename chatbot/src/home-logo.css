@@ -1,0 +1,31 @@
+.home-logo {
+  --brand-mark-1: #1946BD;
+  --brand-mark-2: #3478FF;
+  color: var(--ink, var(--text, #141C30));
+}
+html[data-theme="dark"] .home-logo { --brand-mark-1: #6C91FF; --brand-mark-2: #A7CCFF; }
+html[data-brand-tone="light"] .home-logo { --brand-mark-1: #1946BD; --brand-mark-2: #3478FF; }
+html[data-brand-tone="dark"] .home-logo { --brand-mark-1: #6C91FF; --brand-mark-2: #A7CCFF; }
+html[data-brand-tone="mono"] .home-logo { --brand-mark-1: currentColor; --brand-mark-2: currentColor; }
+.home-logo {
+  display: block;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: none;
+}
+.home-logo > .home-logo-glyph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+@media (max-width: 560px), (max-height: 760px) {
+  .home-logo { width: 52px; height: 52px; }
+}

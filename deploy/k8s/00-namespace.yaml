@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hhcortex
+  labels:
+    app.kubernetes.io/part-of: hhcortex
+    pod-security.kubernetes.io/enforce: baseline

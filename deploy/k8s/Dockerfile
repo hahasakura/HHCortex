@@ -1,0 +1,35 @@
+# HHCortex 平台 0.4.5（Python 实现）容器镜像。
+# 1) chatbot 阶段用 Node 22 构建原生聊天前端 web/native-chat
+# 2) runtime 阶段安装 Python 平台包（editable 安装以保留仓库目录布局，
+#    hhcortex.httpapi.studio 等模块通过 __file__ 的 parents[3] 定位 web/ 与 internal/）
+FROM --platform=$BUILDPLATFORM docker.m.daocloud.io/library/node:22-bookworm-slim AS chatbot
+WORKDIR /src
+COPY chatbot/package.json chatbot/package-lock.json chatbot/
+RUN --mount=type=cache,target=/root/.npm npm --prefix chatbot ci --include=dev --no-audit --no-fund
+COPY chatbot/ chatbot/
+COPY web/app/ web/app/
+RUN npm --prefix chatbot run build && test -f web/native-chat/index.html
+
+FROM docker.m.daocloud.io/library/python:3.12-slim-bookworm AS runtime
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    HHCORTEX_STATIC_ROOT=/app/web
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client bash \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY pyproject.toml LICENSE THIRD_PARTY_NOTICES.md ./
+COPY src/ ./src/
+COPY internal/ ./internal/
+COPY web/ ./web/
+COPY migrations/ ./migrations/
+COPY --from=chatbot /src/web/native-chat/ ./web/native-chat/
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install \
+      -i https://mirrors.aliyun.com/pypi/simple/ \
+      --extra-index-url https://pypi.org/simple/ \
+      -e ".[mysql]" \
+ && python -c "import asyncmy, hhcortex, hhcortex.cli.agentflow, hhcortex.httpapi.server"
+EXPOSE 8080
+ENTRYPOINT ["agentflow"]

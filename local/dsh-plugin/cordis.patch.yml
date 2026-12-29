@@ -1,0 +1,3 @@
+- insert:
+    - id: hhcortex-dsh
+      name: '@tencent/hhcortex-dsh'

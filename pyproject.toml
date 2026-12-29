@@ -1,0 +1,83 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hhcortex-platform"
+version = "0.4.5"
+description = "HHCortex platform backend (Python implementation)"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.10",
+    "sqlalchemy[asyncio]>=2.0",
+    "bcrypt>=4.2",
+    "cryptography>=44",
+    "PyYAML>=6.0",
+    "zstandard>=0.23",
+    "pillow>=11",
+    "websockets>=14",
+    "httpx>=0.28",
+    "python-multipart>=0.0.20",
+    "sse-starlette>=2.2",
+]
+
+[project.optional-dependencies]
+mysql = ["asyncmy>=0.2"]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=6.0",
+    "aiosqlite>=0.20",
+    "ruff>=0.8",
+]
+
+[project.scripts]
+agentflow = "hhcortex.cli.agentflow:main"
+agentflow-runner = "hhcortex.cli.agentflow_runner:main"
+agentflow-gate-mcp = "hhcortex.cli.gate_mcp:main"
+agentflow-mcp = "hhcortex.cli.mcp:main"
+hhcortex-account = "hhcortex.cli.account:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"hhcortex.locale" = ["messages.en.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+ignore = [
+    "S110",    # try-except-pass mirrors Go error-return values that were intentionally ignored
+    "S112",    # try-except-continue mirrors Go error-return values that were intentionally ignored
+    "SIM102",  # collapsible-if: explicit nested guards mirror the Go control flow
+    "SIM103",  # needless-bool: explicit condition mirrors the Go control flow
+    "SIM115",  # open without context manager: handles are closed explicitly later
+    "SIM118",  # `in dict.keys()` keeps the explicit mapping lookup form
+    "PIE810",  # startswith tuple merge is a pure style preference
+    "ISC004",  # implicit string concatenation style
+    "TRY004",  # ValueError/Go-style validation errors are part of the public contract
+    "TRY201",  # explicit re-raise keeps the original exception name visible
+    "TRY203",  # redundant handler mirrors the Go error-wrapping structure
+    "FURB162", # timezone replacement with zero offset is explicit and harmless
+    "PYI036",  # __exit__ annotations are intentionally loose
+    "PYI034",  # __enter__ returns a custom wrapper object
+    "FLY002",  # explicit join avoids f-string quoting surprises
+    "PERF402", # explicit list copy is intentional
+    "C414",    # sorted(list(...)) keeps the Go slice copy semantics visible
+    "RUF034",  # explicit if/else mirrors the Go branch structure
+    "ASYNC230",# small local file opens mirror the Go os.ReadFile/WriteFile calls
+    "BLE001",  # broad except mirrors Go error handling at process boundaries
+    "B004",    # hasattr(__call__) kept for attribute-presence parity
+    "UP031",   # %-formatting kept for parity with Go fmt strings
+    "RUF059",  # unpacked placeholders document the Go multi-return shape
+]

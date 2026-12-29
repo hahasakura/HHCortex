@@ -1,0 +1,27 @@
+# 一次性 schema 初始化 Pod：借用上游 LoopForge 0.4.5（Go）镜像启动时执行的 gorm AutoMigrate，
+# 为全新 MySQL 数据库创建 0.4.5 基线表结构；完成后即可删除该 Pod，正式工作负载运行 HHCortex Python 镜像。
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hhcortex-schema-bootstrap
+  namespace: hhcortex
+  labels:
+    app.kubernetes.io/name: hhcortex-schema-bootstrap
+spec:
+  restartPolicy: Never
+  nodeSelector:
+    kubernetes.io/hostname: k8s-node02
+  containers:
+    - name: agentflow
+      image: ghcr.nju.edu.cn/tencent/loopforge:0.4.5
+      imagePullPolicy: IfNotPresent
+      command: ["/app/bin/agentflow"]
+      args: ["-role", "api"]
+      envFrom:
+        - configMapRef:
+            name: hhcortex-config
+        - secretRef:
+            name: hhcortex-secrets
+      ports:
+        - name: http
+          containerPort: 8080

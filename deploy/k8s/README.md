@@ -9,7 +9,7 @@
 | --- | --- |
 | 命名空间 | `hhcortex`（与旧 `loopforge` 命名空间完全隔离） |
 | 平台工作负载 | StatefulSet `hhcortex/hhcortex`（1/1 Running，`agentflow -role all`） |
-| 平台镜像 | `crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261229-r4@sha256:049f2ef441f1fa092ca8ee1465ab4c457bbb8aeb4455514f70376082c9d85c2b` |
+| 平台镜像 | `crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261229-r5@sha256:e2c5f6d61220d532b239810609a0549809cf66141c4806f1a1e421c7b93e3fe0` |
 | 数据库 | StatefulSet `hhcortex/hhcortex-mysql`（MySQL 8.4.13，库/账号 `hhcortex`） |
 | 对外访问 | `http://192.168.213.131:30091`（NodePort 30091，三个节点 IP 均可访问） |
 | 健康检查 | `GET /api/health`、`GET /api/health?ready=1` |

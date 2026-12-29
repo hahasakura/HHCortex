@@ -2633,6 +2633,7 @@ async def run_async(
         serve_app: Any = None
         background: Any = None
         sync_svc: Any = None
+        schedule_svc: Any = None
         agent_tool_app: Any = None
         agent_tool_ln: Any = None
         agent_tool_task: asyncio.Task[Any] | None = None
@@ -2729,12 +2730,43 @@ async def run_async(
                     "startup recovery waits for it to exit"
                 )
                 gate = predecessor_exited()
+            try:
+                from hhcortex import schedule as schedule_module
+                from hhcortex.httpapi import auth_context as _schedule_auth
+
+                if _schedule_auth.scheduler_enabled():
+
+                    async def _dispatch_scheduled(job: Any, issue: Any, trigger_origin: str) -> str:
+                        from hhcortex.domain.workflow import schedule_job_resolve_workflow
+                        from hhcortex.httpapi import dispatch as dispatch_module
+
+                        workflow_id = schedule_job_resolve_workflow(job, issue)
+                        result = await dispatch_module.dispatch_issue(
+                            getattr(issue, "id", ""),
+                            workflow_id=workflow_id,
+                            schedule_job_id=getattr(job, "id", ""),
+                            trigger_origin=trigger_origin,
+                            language=getattr(job, "language", ""),
+                            store=store,
+                            engine=engine,
+                        )
+                        if isinstance(result, dict):
+                            return str(result.get("runId", "") or result.get("run_id", "") or "")
+                        return str(getattr(result, "run_id", "") or "")
+
+                    schedule_svc = schedule_module.Service(store, sync_svc, _dispatch_scheduled)
+                    schedule_svc.start_after(gate)
+                    log_line("schedule service started")
+            except Exception as err:
+                log_line(f"schedule service: {err}")
+                schedule_svc = None
             builder = build_server_fn or build_server
             try:
                 web = builder(
                     store=store,
                     engine=engine,
                     sync=sync_svc,
+                    schedule=schedule_svc,
                     basic_user=options.basic_user,
                     basic_pass=options.basic_pass,
                     notifications=notifications,
@@ -2793,6 +2825,9 @@ async def run_async(
             agent_tool_task = asyncio.create_task(_run_agent_tool())
 
         async def _shutdown() -> None:
+            if schedule_svc is not None:
+                with contextlib.suppress(Exception):
+                    schedule_svc.stop()
             await shutdown_services(
                 role=role,
                 engine=engine,

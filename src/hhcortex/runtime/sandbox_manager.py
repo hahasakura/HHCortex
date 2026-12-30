@@ -61,6 +61,39 @@ def _goos() -> str:
     return "darwin" if sys.platform == "darwin" else ("windows" if os.name == "nt" else "linux")
 
 
+def require_container_sandbox() -> bool:
+    """Whether the deployment requires an isolated container sandbox backend.
+
+    Explicit ``AGENTFLOW_REQUIRE_CONTAINER_SANDBOX`` wins; otherwise the
+    Kubernetes runtime enables strict enforcement by default.
+    """
+    from .container_command import require_container_sandbox as _require
+
+    return _require()
+
+
+def kubernetes_profile_problem(profile: Any) -> str:
+    """Return why ``profile`` cannot run on the Kubernetes runtime, or ``""``."""
+    if bool(getattr(profile, "privileged", False)):
+        return "Kubernetes 运行时不支持 privileged 沙箱"
+    if (
+        int(getattr(profile, "cpu_millicores", 0) or 0) != 0
+        or int(getattr(profile, "memory_mib", 0) or 0) != 0
+        or int(getattr(profile, "storage_mib", 0) or 0) != 0
+    ):
+        return (
+            "Kubernetes 运行时由部署配置统一提供 CPU、内存和存储上限，"
+            "不支持在沙箱配置 cpuMillicores、memoryMiB 或 storageMiB"
+        )
+    if bool(getattr(profile, "read_only_root_fs", False)):
+        return "Kubernetes 运行时不支持 readOnlyRootFS"
+    if bool(getattr(profile, "network_disabled", False)):
+        return "Kubernetes 运行时不支持 networkDisabled"
+    if bool(getattr(profile, "dependency_cache", False)):
+        return "Kubernetes 运行时不支持依赖下载缓存（dependencyCache）"
+    return ""
+
+
 def _ctx_cancelled(ctx: Any) -> bool:
     if ctx is None:
         return False
@@ -657,6 +690,23 @@ class Manager:
             resolved_driver = resolve_sandbox_driver(getattr(profile, "driver", ""), _goos())
         except Exception as exc:
             return fail(exc)
+        if require_container_sandbox():
+            try:
+                from .container_command import container_backend
+
+                backend = container_backend()
+            except Exception as exc:
+                return fail(RuntimeError(f"容器命令配置错误: {exc}"))
+            if resolved_driver != "docker":
+                return fail(
+                    RuntimeError(
+                        f"AGENTFLOW_REQUIRE_CONTAINER_SANDBOX=true 只允许 docker 驱动沙箱，当前为 {resolved_driver or '空'}"
+                    )
+                )
+            if backend == "kubernetes":
+                problem = kubernetes_profile_problem(profile)
+                if problem != "":
+                    return fail(RuntimeError(problem))
         try:
             profile = copy.copy(profile)
             profile.driver = resolved_driver

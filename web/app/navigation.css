@@ -395,3 +395,6 @@ body.management-mode:is(.settings-sidebar-hidden, .settings-sidebar-entering) .p
     min-width: 120px !important;
   }
 }
+
+/* 主导航交付配置分组分隔线 */
+.platform-rail .rail-nav .rail-divider { width: 28px; background: var(--rail-hover, rgba(148, 163, 189, .22)); }

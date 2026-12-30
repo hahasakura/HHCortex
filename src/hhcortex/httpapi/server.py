@@ -15,6 +15,7 @@ import gzip
 import inspect
 import io
 import json
+import logging
 import os
 import re
 import shutil
@@ -473,27 +474,22 @@ _DOCKER_CACHE: dict[str, Any] = {"ready": False, "until": 0.0}
 _DOCKER_LOCK = threading.Lock()
 
 
+def _require_container_sandbox() -> bool:
+    try:
+        from hhcortex.runtime import container_command
+
+        return bool(container_command.require_container_sandbox())
+    except Exception:
+        return False
+
+
 def _docker_ready_cached() -> bool:
-    now = time.time()
-    with _DOCKER_LOCK:
-        if now < float(_DOCKER_CACHE.get("until", 0.0)):
-            return bool(_DOCKER_CACHE.get("ready", False))
-    ready = False
-    if shutil.which("docker"):
-        try:
-            completed = subprocess.run(
-                ["docker", "version", "--format", "{{.Server.Version}}"],
-                capture_output=True,
-                timeout=3,
-                check=False,
-            )
-            ready = completed.returncode == 0
-        except Exception:
-            ready = False
-    with _DOCKER_LOCK:
-        _DOCKER_CACHE["ready"] = ready
-        _DOCKER_CACHE["until"] = time.time() + 60.0
-    return ready
+    try:
+        from hhcortex.runtime import container_command
+
+        return bool(container_command.container_ready(3.0))
+    except Exception:
+        return False
 
 
 class HandlerBase:
@@ -687,19 +683,34 @@ class Server:
 
     async def ready(self, request: Request) -> Response:
         cache_headers = {"cache-control": "no-store"}
+        engine = self.engine
+        if engine is not None and bool(getattr(engine, "draining", False)):
+            return gh.json_response({"status": "draining"}, 503, cache_headers)
         ready = False
         store = self.store
         if store is not None:
             ping = getattr(store, "ping", None)
             if callable(ping):
                 try:
-                    await asyncio.wait_for(gh.await_maybe(ping()), timeout=1.0)
+                    await asyncio.wait_for(gh.await_maybe(ping()), timeout=2.0)
                     ready = True
                 except Exception:
                     ready = False
-        if ready:
-            return gh.json_response({"status": "ready"}, 200, cache_headers)
-        return gh.json_response({"status": "unavailable"}, 503, cache_headers)
+        if not ready:
+            return gh.json_response({"status": "unavailable"}, 503, cache_headers)
+        if _require_container_sandbox():
+            backend_ready = False
+            try:
+                backend_ready = bool(await asyncio.wait_for(
+                    gh.await_maybe(_docker_ready_cached()), timeout=2.0
+                ))
+            except Exception:
+                backend_ready = False
+            if not backend_ready:
+                return gh.json_response(
+                    {"status": "unavailable", "reason": "container"}, 503, cache_headers
+                )
+        return gh.json_response({"status": "ready"}, 200, cache_headers)
 
     async def capabilities(self, request: Request) -> Response:
         operations: list[Any] = []
@@ -1077,20 +1088,29 @@ class Server:
         except Exception:
             lang = ""
 
-        docker = False
+        backend_ready = False
         ready_override = self.docker_ready
         if ready_override is not None:
             value = ready_override() if callable(ready_override) else ready_override
-            docker = bool(await gh.await_maybe(value))
+            backend_ready = bool(await gh.await_maybe(value))
         else:
-            docker = _docker_ready_cached()
+            backend_ready = _docker_ready_cached()
+        backend = "docker"
+        try:
+            from hhcortex.runtime import container_command
+
+            backend = container_command.container_backend()
+        except Exception:
+            backend = "unknown"
+        docker = bool(backend_ready and backend == "docker")
+        kubernetes = bool(backend_ready and backend == "kubernetes")
 
         defaults_wire = _to_wire_dict(assistant_defaults)
         payload = {
             "agents": _catalog_agents(list(agents), lang),
             "assistantDefaults": defaults_wire,
             "businessDomains": business_domains,
-            "capabilities": {"docker": docker},
+            "capabilities": {"docker": docker, "kubernetes": kubernetes},
             "executors": executors,
             "gongfengHost": _gongfeng_host(),
             "mcpServers": mcp_servers,
@@ -1188,6 +1208,12 @@ async def _dispatch(request: Request, server: Server) -> Response:
         except StarletteHTTPException as exc:
             return await _http_exception_response(request, server, exc)
         except Exception as exc:
+            # gh.respond turns unexpected exceptions into a JSON body without
+            # logging them; emit the traceback so operators can see the cause in
+            # the platform container log.
+            logging.getLogger("hhcortex.httpapi").exception(
+                "unhandled error on %s %s", request.method, request.url.path
+            )
             return gh.respond(exc)
         return _coerce_handler_result(result)
 

@@ -440,16 +440,17 @@ def assistant_models_for_engine(
     catalog = cli_models_of(listed)
     models: list[AssistantModel] = []
     for item in listed:
-        if item.id == ASSISTANT_DEFAULT_MODEL:
+        model_id = _model_field(item, "id", "") or ""
+        if not model_id or model_id == ASSISTANT_DEFAULT_MODEL:
             continue
-        name = (item.name or "").strip() or item.id
+        name = (_model_field(item, "name", "") or "").strip() or model_id
         models.append(
             AssistantModel(
-                id=item.id,
+                id=model_id,
                 name=name,
-                family=assistant_model_family(item.id, engine),
+                family=assistant_model_family(model_id, engine),
                 engine=engine,
-                efforts=assistant_model_efforts_for_base_url(engine + ":" + item.id, catalog, base_url),
+                efforts=assistant_model_efforts_for_base_url(engine + ":" + model_id, catalog, base_url),
             )
         )
     return models, pending

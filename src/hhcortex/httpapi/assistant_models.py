@@ -484,7 +484,11 @@ def _cached_engine_discovery(
         from . import assistant_engine_cli as engine_cli
 
         discover = getattr(engine_cli, "discover_assistant_engine_models", None)
-        models = discover(ctx, engine, False, api_key, base_url) if callable(discover) else []
+        raw = discover(ctx, engine, False, api_key, base_url) if callable(discover) else []
+        # assistant_engine_cli.discover_assistant_engine_models returns (models, error).
+        if isinstance(raw, tuple) and len(raw) == 2:
+            raw = raw[0]
+        models = raw
     except Exception:
         models = []
     models = list(models or [])
@@ -540,15 +544,19 @@ def assistant_models_for_engine(
     catalog = cli_models_of(listed)
     models: list[AssistantModel] = []
     for item in listed:
-        if item.id == ASSISTANT_DEFAULT_MODEL:
+        # Discovery rows can arrive as plain dicts (or, historically, as a
+        # malformed wrapper). Read fields defensively so one bad row can never
+        # break the whole model catalog with an AttributeError.
+        model_id = _model_id(item)
+        if model_id == "" or model_id == ASSISTANT_DEFAULT_MODEL:
             continue
-        name = (item.name or "").strip() or item.id
+        name = str(_model_field(item, "name", "") or "").strip() or model_id
         models.append(
             AssistantModel(
-                id=item.id,
+                id=model_id,
                 name=name,
-                family=assistant_model_family(item.id, engine),
-                efforts=assistant_model_efforts_for_base_url(engine + ":" + item.id, catalog, base_url),
+                family=assistant_model_family(model_id, engine),
+                efforts=assistant_model_efforts_for_base_url(engine + ":" + model_id, catalog, base_url),
                 engine=engine,
             )
         )
@@ -821,9 +829,16 @@ class AssistantModelsMixin:
             engine_obj = getattr(self, "engine", None)
             status_fn = getattr(engine_obj, "cloud_pool_status", None) or getattr(engine_obj, "CloudPoolStatus", None)
             if callable(status_fn):
+                import inspect
+
                 try:
                     result = status_fn()
-                    cloud_pool = bool(result[0] if isinstance(result, tuple) else result)
+                    if inspect.isawaitable(result):
+                        result = await result
+                    if isinstance(result, tuple):
+                        cloud_pool = bool(result[0]) if result else False
+                    elif isinstance(result, (bool, int)):
+                        cloud_pool = bool(result)
                 except Exception:
                     cloud_pool = False
             if not cloud_pool:

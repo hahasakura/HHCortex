@@ -24,6 +24,26 @@ data:
   HHCORTEX_DATA_DIR: "/data"
   HHCORTEX_STATIC_ROOT: "/app/web"
   HOME: "/data/home"
+  # --- Kubernetes 沙箱运行时（见 docs/proposals/kubernetes-runtime-spec.md）---
+  AGENTFLOW_CONTAINER_COMMAND: "/usr/local/bin/agentflow-kubernetes"
+  AGENTFLOW_REQUIRE_CONTAINER_SANDBOX: "true"
+  AGENTFLOW_CONVERSATION_DOCKER_NETWORK: "kubernetes"
+  HHCORTEX_KUBE_DATA_PVC: "hhcortex-data"
+  HHCORTEX_KUBE_DATA_ROOT: "/data"
+  HHCORTEX_KUBE_BUILD_REPOSITORY: "crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re"
+  HHCORTEX_KUBE_BUILDKIT_IMAGE: "docker.m.daocloud.io/moby/buildkit:v0.20.2"
+  HHCORTEX_KUBE_REGISTRY_SECRET: "hhcortex-registry-push"
+  HHCORTEX_KUBE_IMAGE_PULL_SECRETS: "hhcortex-registry"
+  HHCORTEX_KUBE_CPU_REQUEST: "250m"
+  HHCORTEX_KUBE_CPU_LIMIT: "2"
+  HHCORTEX_KUBE_MEMORY_REQUEST: "256Mi"
+  HHCORTEX_KUBE_MEMORY_LIMIT: "4Gi"
+  # 沙箱运行时镜像（node:22-bookworm + codex/claude-code/codebuddy/opencode/pi/dsh），已预热到 k8s-node02：
+  AGENTFLOW_ISOLATED_IMAGE: "crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-sandbox-0.4.5-20261229"
+  # 浏览器镜像需另行构建推送并预热后再启用：
+  # AGENTFLOW_BROWSER_IMAGE: "<ACR>/mlike_images/mlike_re-browser:0.4.5"
+  # 无法保证 Dockerfile 可信来源时兜底禁用集群内自定义构建：
+  # AGENTFLOW_KUBE_DISABLE_CUSTOM_BUILD: "true"
 ---
 apiVersion: v1
 kind: Service
@@ -79,25 +99,50 @@ spec:
       labels:
         app.kubernetes.io/name: hhcortex
     spec:
+      serviceAccountName: hhcortex-platform
+      automountServiceAccountToken: true
       imagePullSecrets:
         - name: hhcortex-registry
       nodeSelector:
         kubernetes.io/hostname: k8s-node02
+      # 集群出网 DNS 返回的 github.com 地址不可达；固定到实测可达的 GitHub 地址，
+      # 保证自维护 LOOP 能 clone / push 仓库（api.github.com 可正常直连）。
+      hostAliases:
+        # 集群出网 DNS 解析的 GitHub 地址常不可达，且单个 GitHub 边缘 IP 会抖动；
+        # 写入多个实测可达地址，让 git/curl 按 getaddrinfo 顺序自动回退。
+        - ip: "20.205.243.166"
+          hostnames:
+            - github.com
+        - ip: "20.6.7.17"
+          hostnames:
+            - github.com
+        - ip: "20.27.177.113"
+          hostnames:
+            - github.com
+        - ip: "140.82.113.3"
+          hostnames:
+            - github.com
+        - ip: "140.82.113.4"
+          hostnames:
+            - github.com
+        - ip: "140.82.113.10"
+          hostnames:
+            - codeload.github.com
       terminationGracePeriodSeconds: 150
       initContainers:
         - name: prepare-data
-          image: crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261229-r7@sha256:4359031868ec9e5e7676cf9b77671b255790c3c57842260315d749f1917762e1
+          image: crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261229-r9@sha256:762d4df134c6f68a5cf6df1bac9a38d3b04d6eec6ba55bc7006cae583c5695a0
           imagePullPolicy: IfNotPresent
           command:
             - sh
             - -ec
-            - mkdir -p /data/home /data/assistant /data/conversations /data/clarify /data/workspaces /data/cli
+            - mkdir -p /data/home /data/assistant /data/conversations /data/clarify /data/workspaces /data/cli /data/repository-cache && chmod 700 /data/repository-cache
           volumeMounts:
             - name: data
               mountPath: /data
       containers:
         - name: platform
-          image: crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261229-r7@sha256:4359031868ec9e5e7676cf9b77671b255790c3c57842260315d749f1917762e1
+          image: crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261229-r9@sha256:762d4df134c6f68a5cf6df1bac9a38d3b04d6eec6ba55bc7006cae583c5695a0
           imagePullPolicy: IfNotPresent
           command: ["agentflow"]
           args:
@@ -112,6 +157,18 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.uid
+            - name: HHCORTEX_KUBE_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: HHCORTEX_KUBE_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: AGENTFLOW_CONVERSATION_RELAY_HOST
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
           envFrom:
             - configMapRef:
                 name: hhcortex-config
@@ -156,6 +213,9 @@ spec:
               mountPath: /data
             - name: tmp
               mountPath: /tmp
+            - name: data
+              mountPath: /tmp/.hhcortex-repository-cache-0
+              subPath: repository-cache
       volumes:
         - name: data
           persistentVolumeClaim:

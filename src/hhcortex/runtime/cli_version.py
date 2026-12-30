@@ -308,6 +308,12 @@ async def probe_docker_cli_version(ctx: Any, sandbox: Any, provider: str, binary
     if len(container_id) != 64:
         return ""
     args = ["docker", "exec", "--workdir", "/tmp"]
+    try:
+        from .container_command import resolve_container_argv
+
+        args = resolve_container_argv(args)
+    except Exception:
+        pass
     profile_env = getattr(getattr(sandbox, "profile", None), "environment", None) or {}
     if "PATH" in profile_env:
         args.extend(["-e", "PATH=" + profile_env["PATH"]])

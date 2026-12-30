@@ -531,12 +531,13 @@ async def test_catalog_agents_crud_executor_validation_and_clone():
             assert bad_cli.status_code == 400
             assert bad_cli.json() == {"error": "不支持的 CLI：no-such-cli"}
 
-            no_project = await client.put(
+            generic = await client.put(
                 "/api/agents",
-                json={"id": "a1", "name": "Agent"},
+                json={"id": "generic-role", "name": "Generic Role"},
             )
-            assert no_project.status_code == 400
-            assert no_project.json() == {"error": "角色需要 projectId"}
+            assert generic.status_code == 200
+            assert generic.json().get("projectId", "") == ""
+            assert generic.json().get("shared", False) is False
 
             created = await client.put(
                 "/api/agents",
@@ -556,8 +557,11 @@ async def test_catalog_agents_crud_executor_validation_and_clone():
             assert body.get("executorId", "") == ""
 
             filtered = await client.get("/api/agents?projectId=p1")
-            assert "a1" in [item["id"] for item in filtered.json()]
-            assert "reviewer" in [item["id"] for item in filtered.json()]
+            ids = [item["id"] for item in filtered.json()]
+            assert "a1" in ids
+            assert "reviewer" in ids
+            # Platform-level generic roles are available to every project.
+            assert "generic-role" in ids
 
             empty_put = await client.put("/api/agents", json={"name": "x"})
             assert empty_put.status_code == 200
@@ -583,6 +587,90 @@ async def test_catalog_agents_crud_executor_validation_and_clone():
             deleted = await client.delete("/api/agents/a2")
             assert deleted.status_code == 204
             assert (await client.delete("/api/agents/a2")).status_code == 404
+
+
+async def test_catalog_generic_role_permissions_workflow_binding_and_clone(monkeypatch):
+    async with _store() as store:
+        await store.users.put_user(
+            models.User(id=1, login_name="owner", chinese_name="Owner")
+        )
+        await store.users.put_user(
+            models.User(id=2, login_name="root", chinese_name="Root")
+        )
+        await store.users.grant_platform_admin("root")
+        await _seed_project(store, "p1", owner_id=1)
+        await _seed_project(store, "p2", owner_id=1)
+        auth_client = FakeAuthClient(
+            {
+                "owner-token": AuthUser(id=1, login_name="owner", chinese_name="Owner"),
+                "root-token": AuthUser(id=2, login_name="root", chinese_name="Root"),
+            }
+        )
+        monkeypatch.setenv("AGENTFLOW_AUTH_REQUIRED", "1")
+        server = _server(store, auth_client)
+        async with _client(server) as client:
+            denied = await client.put(
+                "/api/agents",
+                json={"id": "common-role", "name": "通用审查员"},
+                headers=_headers("owner-token"),
+            )
+            assert denied.status_code == 403
+
+            created = await client.put(
+                "/api/agents",
+                json={"id": "common-role", "name": "通用审查员", "prompt": "review"},
+                headers=_headers("root-token"),
+            )
+            assert created.status_code == 200, created.text
+            assert created.json().get("projectId", "") == ""
+            assert created.json().get("shared", False) is False
+
+            edit_denied = await client.put(
+                "/api/agents",
+                json={"id": "common-role", "name": "changed"},
+                headers=_headers("owner-token"),
+            )
+            assert edit_denied.status_code == 403
+            delete_denied = await client.delete(
+                "/api/agents/common-role", headers=_headers("owner-token")
+            )
+            assert delete_denied.status_code == 403
+
+            wf = await client.put(
+                "/api/workflows",
+                json={
+                    "id": "wf-common",
+                    "name": "WF Common",
+                    "projectId": "p1",
+                    "status": "draft",
+                    "autoSelectSandbox": True,
+                    "nodes": [
+                        {
+                            "id": "n1",
+                            "name": "Step",
+                            "type": "agent",
+                            "agentId": "common-role",
+                        }
+                    ],
+                    "edges": [],
+                },
+                headers=_headers("owner-token"),
+            )
+            assert wf.status_code == 200, wf.text
+
+            cloned = await client.post(
+                "/api/agents/common-role/clone",
+                json={"id": "common-copy", "name": "Copy", "projectId": "p2"},
+                headers=_headers("owner-token"),
+            )
+            assert cloned.status_code == 201, cloned.text
+            assert cloned.json()["projectId"] == "p2"
+
+            listed = await client.get(
+                "/api/agents?projectId=p1", headers=_headers("owner-token")
+            )
+            assert listed.status_code == 200
+            assert "common-role" in [item["id"] for item in listed.json()]
 
 
 async def test_catalog_agent_delete_referenced_and_revisions():

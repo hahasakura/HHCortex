@@ -521,8 +521,10 @@ async def run_command(
     proc: asyncio.subprocess.Process | None = None
     try:
         spawn_argv = list(argv)
-        if spawn_argv[0] == "docker":
-            spawn_argv[0] = shutil.which("docker") or "docker"
+        if spawn_argv and spawn_argv[0] == "docker":
+            from .container_command import resolve_container_argv
+
+            spawn_argv = resolve_container_argv(spawn_argv)
         proc = await asyncio.create_subprocess_exec(
             spawn_argv[0],
             *spawn_argv[1:],

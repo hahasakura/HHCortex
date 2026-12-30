@@ -7,6 +7,7 @@ import contextlib
 import shutil
 from typing import Any
 
+from .container_command import resolve_container_argv
 from .managed_files import go_quote
 
 DOCKER_PROCESS_LISTING = """printf 'self %s\\n' "$$"
@@ -74,10 +75,7 @@ def _ctx_reason(ctx: Any) -> BaseException:
 
 
 def _resolve_docker_executable(argv: list[str]) -> list[str]:
-    resolved = list(argv)
-    if resolved and resolved[0] == "docker":
-        resolved[0] = shutil.which("docker") or "docker"
-    return resolved
+    return resolve_container_argv(argv)
 
 
 async def _run_combined(ctx: Any, args: list[str]) -> tuple[bytes, BaseException | None]:
@@ -253,7 +251,9 @@ async def reclaim_orphaned_workload(ctx: Any, sandbox: Any) -> tuple[int, BaseEx
     s = unwrap_sandbox(sandbox)
     if not _is_docker_sandbox(s):
         return 0, None
-    if shutil.which("docker") is None:
+    from .container_command import container_available
+
+    if shutil.which("docker") is None and not container_available():
         try:
             from . import sandbox_docker
 

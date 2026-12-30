@@ -214,10 +214,11 @@ async def open_code_version(
         working_dir=command.working_dir,
     )
     args.extend(_docker_process_argv(probe))
+    from .container_command import resolve_container_argv
+
     try:
         proc = await asyncio.create_subprocess_exec(
-            "docker",
-            *args,
+            *resolve_container_argv(["docker", *args]),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
         )

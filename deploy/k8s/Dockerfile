@@ -15,8 +15,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     HHCORTEX_STATIC_ROOT=/app/web
+# kubectl 供 agentflow-kubernetes 适配器在集群内调用 apiserver（与集群 v1.32.x 对齐）。
+# 构建时可用 --build-arg KUBECTL_DOWNLOAD_BASE=<镜像地址> 替换下载源。
+ARG KUBECTL_VERSION=v1.32.13
+ARG KUBECTL_DOWNLOAD_BASE=https://dl.k8s.io/release
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client bash \
+ && curl -fsSL "${KUBECTL_DOWNLOAD_BASE}/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" -o /usr/local/bin/kubectl \
+ && chmod 0755 /usr/local/bin/kubectl \
+ && kubectl version --client \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml LICENSE THIRD_PARTY_NOTICES.md ./

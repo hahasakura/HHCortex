@@ -37,6 +37,9 @@ macDockerMappedUser = mac_docker_mapped_user
 async def _run_output(ctx: Any, args: list[str]) -> tuple[bytes, BaseException | None]:
     if ctx is not None and bool(getattr(ctx, "cancelled", False)):
         return b"", RuntimeError("context canceled")
+    from .container_command import resolve_container_argv
+
+    args = resolve_container_argv(list(args))
     try:
         proc = await asyncio.create_subprocess_exec(
             *args,

@@ -143,6 +143,10 @@ async def _exec(
 ) -> tuple[bytes, Exception | None]:
     if ctx_cancelled(ctx):
         return b"", ctx_error(ctx)
+    if args and args[0] == "docker":
+        from .container_command import resolve_container_argv
+
+        args = resolve_container_argv(list(args))
     stderr = asyncio.subprocess.STDOUT if combined else asyncio.subprocess.PIPE
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -181,7 +185,9 @@ def docker_available() -> bool:
 
         return bool(shared())
     except Exception:
-        return shutil.which("docker") is not None
+        from .container_command import container_available
+
+        return container_available()
 
 
 async def docker_image_exists(ctx: Any, image: str) -> bool:

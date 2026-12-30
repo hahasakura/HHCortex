@@ -18,7 +18,7 @@ import { cliFailureSettles, isCLIInstallNotice } from "./cli-install.jsx";
 import { useExecutionMachines } from "./useExecutionMachines.js";
 import { executionLocked } from "./execution-target.js";
 import { knownEffort, modelEffort } from "./effort.js";
-import { EXECUTORS, concreteModel, conversationEngine, engineModels, engineOfModel, personalEngineConfigured, validCustomModelID } from "./engines.js";
+import { EXECUTORS, concreteModel, conversationEngine, engineModels, engineOfModel, personalEngineConfigured, usesRunnerLogin, validCustomModelID } from "./engines.js";
 import { readComposerPreference, useComposerOptions, writeComposerPreference } from "./composer-preferences.js";
 import {
   enqueue,
@@ -59,11 +59,6 @@ function effortPreference(executor, model) {
 
 const runnerLoginExecutors = ["codex", "claude-code", "agy"];
 const historyPendingMessage = "正在补齐更早的对话，请稍候再操作。";
-
-function usesRunnerLogin(machine, executor) {
-  return runnerLoginExecutors.includes(executor) &&
-    machine?.runtimes?.some((runtime) => runtime.provider === executor && runtime.authMode !== "personal");
-}
 
 function runnerModelEntries(models, executor) {
   return (models || []).filter((model) => concreteModel(model, executor)).map((model) => ({
@@ -370,7 +365,8 @@ export function useChat() {
   useEffect(() => {
     let current = true,
       timer,
-      connectionError = "";
+      connectionError = "",
+      retryDelay = 2000;
     async function load() {
       try {
         const [, projectRows, catalog, users, sandboxRows] = await Promise.all([
@@ -389,6 +385,7 @@ export function useChat() {
         applyModelCatalog(catalog);
         if (catalog.cursorModelsPending) requestModelCatalogRefresh((revision) => revision + 1);
         if (!current) return;
+        retryDelay = 2000;
         const recovered = connectionError;
         setError((old) => (old === recovered ? "" : old));
         setReady(true);
@@ -397,10 +394,15 @@ export function useChat() {
         void refreshSessions().catch(() => {});
       } catch (e) {
         if (!current) return;
-        const retry = !e.status || e.status >= 500;
-        connectionError = retry ? "连接暂时中断，正在重连…" : e.message;
+        // Any failed bootstrap request leaves the sidebar at "正在连接…".
+        // Keep retrying with backoff, including 4xx responses: an unexpected
+        // server error comes back as 400 with a raw exception message, and
+        // the page must recover by itself once the server is healthy again.
+        const authFailure = e.status === 401 || e.status === 403;
+        connectionError = authFailure ? e.message : "连接暂时中断，正在重连…";
         setError(connectionError);
-        if (retry) timer = setTimeout(load, 2000);
+        timer = setTimeout(load, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 15000);
       }
     }
     void load();

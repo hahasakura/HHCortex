@@ -36,6 +36,12 @@ from .core import (
     SandboxRequirements,
     merge_environment_maps,
 )
+from .container_command import (
+    container_available,
+    container_ready,
+    reset_caches as reset_container_command_caches,
+    resolve_container_argv,
+)
 from .docker_build_progress import docker_build_progress_observer, docker_build_step
 from .identifier import safe_id
 from .managed_files import from_slash, go_quote, write_managed_file
@@ -289,10 +295,7 @@ class _DeadlineContext:
 
 
 def _resolve_docker_executable(argv: list[str]) -> list[str]:
-    resolved = list(argv)
-    if resolved and resolved[0] == "docker":
-        resolved[0] = shutil.which("docker") or "docker"
-    return resolved
+    return resolve_container_argv(argv)
 
 
 async def _run_output(ctx: Any, args: list[str]) -> tuple[bytes, BaseException | None]:
@@ -467,9 +470,8 @@ def reset_docker_available_cache() -> None:
 def docker_available() -> bool:
     global _docker_available_checked, _docker_available_value
     with _docker_available_lock:
-        if not _docker_available_checked:
-            _docker_available_value = shutil.which("docker") is not None
-            _docker_available_checked = True
+        _docker_available_value = container_available()
+        _docker_available_checked = True
         return _docker_available_value
 
 
@@ -481,6 +483,7 @@ def reset_docker_ready_cache() -> None:
     with _docker_ready_lock:
         _docker_ready_checked = 0.0
         _docker_ready_ok = False
+    reset_container_command_caches()
 
 
 _docker_ready_lock = threading.Lock()
@@ -490,26 +493,11 @@ _docker_ready_ok = False
 
 def docker_ready() -> bool:
     global _docker_ready_checked, _docker_ready_ok
+    ok = bool(container_ready(3.0))
     with _docker_ready_lock:
-        if _docker_ready_checked and time.monotonic() - _docker_ready_checked < 60.0:
-            return _docker_ready_ok
-        ok = False
-        if docker_available():
-            try:
-                result = subprocess.run(
-                    [_resolve_docker_executable(["docker"])[0], "version", "--format", "{{.Server.Version}}"],
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=3.0,
-                    check=False,
-                )
-                ok = result.returncode == 0
-            except (OSError, subprocess.SubprocessError):
-                ok = False
         _docker_ready_checked = time.monotonic()
         _docker_ready_ok = ok
-        return ok
+    return ok
 
 
 DockerReady = docker_ready

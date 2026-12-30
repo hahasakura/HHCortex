@@ -37,9 +37,10 @@ const { project, user, apiMock, writeMock, mockState } = vi.hoisted(() => {
     ];
   if (path === "/api/agents") return [];
   if (path.includes("/agents")) return [];
+  if (path === "/api/runners?mine=1") return mockState.runners || [];
   return [];
   });
-  const mockState = { failClone: false, unconfigured: false, sshKeys: null, httpCredentials: [], httpAuthorizations: [], savedCredentials: {}, gitVerification: null, emptyCatalog: false };
+  const mockState = { failClone: false, unconfigured: false, sshKeys: null, httpCredentials: [], httpAuthorizations: [], savedCredentials: {}, gitVerification: null, emptyCatalog: false, runners: [] };
   const writeMock = vi.fn(async (path, body) => {
     if (path === "/api/users/1/git-token/verify") return mockState.gitVerification;
     if (path === "/api/projects") return { ...project, ...body };
@@ -68,6 +69,7 @@ import QuickAccessWizard, {
   HarnessSelect,
   HarnessSwitch,
   parseGongfengRepo,
+  runnerLoginExecutors,
   sharedModelNames,
 } from "../src/QuickAccessWizard.jsx";
 
@@ -375,6 +377,70 @@ describe("QuickAccessWizard", () => {
     } finally {
       mockState.unconfigured = false;
       mockState.gitVerification = null;
+    }
+  });
+
+  test("names account-login executors from personal execution machines", () => {
+    const machines = [
+      { id: "cloud-vm", name: "云主机", ownerUserId: 1, runtimes: [{ provider: "codex", authMode: "local" }] },
+      { id: "local-pc", name: "本地电脑", ownerUserId: 1, runtimes: [{ provider: "codex", authMode: "local" }, { provider: "claude-code", authMode: "personal" }] },
+      { id: "disabled", name: "停用机器", ownerUserId: 1, runtimes: [{ provider: "codex", authMode: "local", status: "disabled" }] },
+      { id: "other-user", name: "别人的机器", ownerUserId: 2, runtimes: [{ provider: "codex", authMode: "local" }] },
+      { id: "old-runner", name: "旧版本机器", ownerUserId: 1, supportsConversation: false, runtimes: [{ provider: "codex", authMode: "local" }] },
+    ];
+    expect(runnerLoginExecutors(machines, 1)).toEqual([
+      { id: "codex", label: "Codex（云主机）" },
+      { id: "codex", label: "Codex（本地电脑）" },
+    ]);
+    expect(runnerLoginExecutors(machines, 2)).toEqual([
+      { id: "codex", label: "Codex（别人的机器）" },
+    ]);
+  });
+
+  test("shows account-login executors on execution machines instead of no executor", async () => {
+    mockState.unconfigured = true;
+    mockState.runners = [
+      { id: "cloud-vm", name: "云主机", ownerUserId: 1, status: "online", runtimes: [{ provider: "codex", authMode: "local", status: "online" }] },
+      { id: "local-pc", name: "本地电脑", ownerUserId: 1, status: "online", runtimes: [{ provider: "codex", authMode: "local", status: "online" }] },
+    ];
+    const userAction = userEvent.setup();
+    try {
+      render(
+        <QuickAccessWizard
+          open
+          user={{ id: 1, loginName: "tester", chineseName: "测试" }}
+          projects={[project]}
+          projectId="p1"
+          onClose={vi.fn()}
+          onCompleted={vi.fn()}
+          onOpenView={vi.fn()}
+        />,
+      );
+      await screen.findByRole("dialog");
+      expect(await screen.findByText("Codex（云主机）、Codex（本地电脑）")).toBeVisible();
+      expect(screen.queryByText("尚未配置执行器")).toBeNull();
+
+      const machines = mockState.runners;
+      mockState.runners = [];
+      await act(async () => {
+        window.dispatchEvent(new MessageEvent("message", {
+          origin: location.origin, source: window.parent, data: { type: "agentflow-environments-changed" },
+        }));
+      });
+      expect(await screen.findByText("尚未配置执行器")).toBeVisible();
+
+      mockState.runners = machines;
+      await act(async () => {
+        window.dispatchEvent(new MessageEvent("message", {
+          origin: location.origin, source: window.parent, data: { type: "agentflow-environments-changed" },
+        }));
+      });
+      expect(await screen.findByText("Codex（云主机）、Codex（本地电脑）")).toBeVisible();
+      await userAction.click(screen.getByRole("button", { name: "下一步" }));
+      expect(await screen.findByRole("heading", { name: "项目与仓库", level: 3 })).toBeInTheDocument();
+    } finally {
+      mockState.unconfigured = false;
+      mockState.runners = [];
     }
   });
 

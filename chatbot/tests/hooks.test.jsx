@@ -107,6 +107,29 @@ describe("conversation hooks", () => {
     }
   });
 
+  test("retries the bootstrap after a 400 failure instead of staying at 正在连接…", async () => {
+    const original = apiMock.getMockImplementation();
+    let failed = false;
+    apiMock.mockImplementation(async (path, options) => {
+      if (path === "/api/assistant/models" && !failed) {
+        failed = true;
+        throw Object.assign(new Error("'list' object has no attribute 'id'"), { status: 400 });
+      }
+      return original(path, options);
+    });
+    try {
+      const { result, unmount } = renderHook(() => useChat());
+      await waitFor(() => expect(result.current.error).toBe("连接暂时中断，正在重连…"));
+      expect(result.current.ready).toBe(false);
+      expect(result.current.error).not.toContain("list");
+      await waitFor(() => expect(result.current.ready).toBe(true), { timeout: 4000 });
+      await waitFor(() => expect(result.current.error).toBe(""));
+      unmount();
+    } finally {
+      apiMock.mockImplementation(original);
+    }
+  });
+
   test("opens a deep link after authentication while the model catalog is still loading", async () => {
     const original = apiMock.getMockImplementation();
     let releaseCatalog;

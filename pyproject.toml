@@ -38,6 +38,7 @@ agentflow = "hhcortex.cli.agentflow:main"
 agentflow-runner = "hhcortex.cli.agentflow_runner:main"
 agentflow-gate-mcp = "hhcortex.cli.gate_mcp:main"
 agentflow-mcp = "hhcortex.cli.mcp:main"
+agentflow-kubernetes = "hhcortex.kubecontainer.cli:main"
 hhcortex-account = "hhcortex.cli.account:main"
 
 [tool.setuptools.packages.find]

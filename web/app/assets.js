@@ -354,7 +354,8 @@ function bindRuleGlobalPicker(a){const host=$('#ruleSOPPicker');if(!host)return;
 // seatbelt / bwrap are the per-OS forms of native; rows saved before the merge still carry them.
 // Rows saved as local before it was removed read as native.
 function sandboxDriverOption(driver){return ['seatbelt','bwrap','native','local'].includes(driver)?'native':'docker'}
-function sandboxDriverLabel(driver){return sandboxDriverOption(driver)==='native'?'系统轻量隔离':'Docker'}
+function platformUsesKubernetes(){return state.data?.capabilities?.kubernetes===true}
+function sandboxDriverLabel(driver){return sandboxDriverOption(driver)==='native'?'系统轻量隔离':(platformUsesKubernetes()?'Kubernetes Pod':'Docker')}
 function syncSandboxDriverFields(select){
   const driver=select?.value||'docker';
   select?.form?.querySelectorAll('[data-sandbox-drivers]').forEach(fields=>{
@@ -388,8 +389,10 @@ function sandboxContextFiles(form){
   return Object.fromEntries(files);
 }
 function sandboxSetupHTML(a){
-  const driver=sandboxDriverOption(a.driver);
+  const k8s=platformUsesKubernetes();
+  const driver=k8s?'docker':sandboxDriverOption(a.driver);
   const privilegeHelp=lfT('执行机器须允许特权沙箱。容器内进程可访问宿主机设备，并可能控制执行机器。','The execution machine must allow privileged sandboxes. Processes in the container can access host devices and may take control of the machine.');
+  const driverHelp=k8s?lfT('Kubernetes 运行时在集群的独立工作区 Pod 中执行；保存后资产仍为 docker 驱动，由平台自动转换为 Kubernetes Pod。','The Kubernetes runtime runs each sandbox in an isolated workspace Pod; the asset keeps the docker driver and is converted to a Kubernetes Pod automatically.'):'Docker 在 OCI 容器里执行；系统轻量隔离按执行机器的系统自动选择 seatbelt（macOS）或 bwrap（Linux），可以在用户的执行机器、云端 Runner 或平台本机上运行。';
   return `<div class="sandbox-setup">
   <section class="sandbox-card">
     <div class="sandbox-card-head">
@@ -397,8 +400,8 @@ function sandboxSetupHTML(a){
     </div>
     <div class="sandbox-env-grid">
       <div class="sandbox-field">
-        ${assetFieldLabel('隔离方式','Docker 在 OCI 容器里执行；系统轻量隔离按执行机器的系统自动选择 seatbelt（macOS）或 bwrap（Linux），可以在用户的执行机器、云端 Runner 或平台本机上运行。')}
-        <select name="driver" class="asset-select" aria-label="隔离方式"><option value="docker" ${driver==='docker'?'selected':''}>${sandboxDriverLabel('docker')}</option><option value="native" ${driver==='native'?'selected':''}>${sandboxDriverLabel('native')}</option></select>
+        ${assetFieldLabel('隔离方式',driverHelp)}
+        <select name="driver" class="asset-select" aria-label="隔离方式"><option value="docker" ${driver==='docker'?'selected':''}>${sandboxDriverLabel('docker')}</option>${k8s?'':`<option value="native" ${driver==='native'?'selected':''}>${sandboxDriverLabel('native')}</option>`}</select>
       </div>
       <div class="sandbox-field">
         ${assetFieldLabel('工具链说明','Agent 自动选择沙箱时参考这些工具和版本。','assetSandboxToolchain')}
@@ -408,10 +411,10 @@ function sandboxSetupHTML(a){
   </section>
   <section class="sandbox-card" data-sandbox-drivers="docker">
     <div class="sandbox-card-head">
-      <div><h3>容器构建与安全限制</h3><p>使用标准 Dockerfile 构建隔离镜像；内容相同的沙箱自动复用镜像缓存。</p></div>
+      <div><h3>${k8s?'Kubernetes 工作区镜像与构建':'容器构建与安全限制'}</h3><p>${k8s?lfT('自定义 Dockerfile 由集群 BuildKit 构建并推送到镜像仓库；内容相同的沙箱复用同一个构建记录。','Custom Dockerfiles are built by a cluster BuildKit Job and pushed to the registry; identical sandboxes share one build record.'):'使用标准 Dockerfile 构建隔离镜像；内容相同的沙箱自动复用镜像缓存。'}</p></div>
     </div>
     <div class="sandbox-field">
-      ${assetFieldLabel('Dockerfile','保存在这个沙箱里。沙箱初始化时用它 docker build 出镜像；内容相同的沙箱共用同一个镜像。不要指向仓库目录或现成镜像名。','assetDockerfile')}
+      ${assetFieldLabel('Dockerfile',k8s?lfT('保存在这个沙箱里。沙箱初始化时由集群 BuildKit 构建镜像并推送到镜像仓库；内容相同的沙箱共用同一个镜像。不要指向仓库目录或现成镜像名。','Saved in this sandbox; a cluster BuildKit Job builds and pushes the image when the sandbox initializes. Identical sandboxes share one image. Do not point at a repository directory or an existing image name.'):'保存在这个沙箱里。沙箱初始化时用它 docker build 出镜像；内容相同的沙箱共用同一个镜像。不要指向仓库目录或现成镜像名。','assetDockerfile')}
       <textarea id="assetDockerfile" name="dockerfileContent" class="asset-editor is-dockerfile" rows="9" spellcheck="false" placeholder="FROM node:22-bookworm-slim">${escapeHTML(a.dockerfile?.content||'')}</textarea>
     </div>
     <div class="sandbox-field">
@@ -419,18 +422,18 @@ function sandboxSetupHTML(a){
       <div class="sandbox-context-files" data-context-files>${Object.entries(a.dockerfile?.files||{}).map(([path,content])=>sandboxContextFileHTML(path,content)).join('')}</div>
       <button class="button ghost small" type="button" data-context-add>${huiIcon('plus')}${lfT('添加文件','Add file')}</button>
     </div>
-    <div class="asset-switch-row">
+    <div class="asset-switch-row"${k8s?' hidden':''}>
       <label for="assetReadOnlyRootFS"><b>容器根文件系统只读</b><small>开启后系统目录只读、/tmp 使用内存盘，仅工作区 /workspace 可写；默认建议关闭。</small></label>
       <span class="asset-switch-controls">
         <button type="button" class="field-help" aria-label="容器根文件系统只读说明" title="开启后 /usr、/etc 等系统目录只读，/tmp 使用临时内存盘，缺少的 CLI 无法在容器内自动安装；工作区 /workspace 仍可写。默认建议关闭。">?</button>
         <input id="assetReadOnlyRootFS" name="readOnlyRootFS" type="checkbox" class="asset-switch" role="switch" ${a.readOnlyRootFS?'checked':''}>
       </span>
     </div>
-    <div class="asset-switch-row">
+    <div class="asset-switch-row"${k8s?' hidden':''}>
       <label for="assetDependencyCache"><b>${lfT('保留依赖下载缓存','Keep dependency download cache')}</b><small>${lfT('同一工作区在平台机器上恢复时可复用下载。需要联网、根文件系统可写，并关闭特权模式。','Reuse downloads when the same workspace is restored on the platform host. Requires network access, a writable root filesystem and unprivileged mode.')}</small></label>
       <input id="assetDependencyCache" name="dependencyCache" type="checkbox" class="asset-switch" role="switch" ${a.dependencyCache?'checked':''}>
     </div>
-    <details class="sandbox-advanced">
+    <details class="sandbox-advanced"${k8s?' hidden':''}>
       <summary>${lfT('高级设置','Advanced settings')}</summary>
       <div class="sandbox-advanced-body">
         <div class="sandbox-resource-fields">
@@ -457,6 +460,7 @@ function sandboxSetupHTML(a){
         </div>
       </div>
     </details>
+    ${k8s?`<div class="asset-field-hint" data-k8s-runtime-note>${lfT('Kubernetes 运行时由平台统一提供工作区资源（默认 250m/2 核、256Mi/4Gi），工作区以独立 Pod 运行；不支持只读根文件系统、依赖下载缓存和特权模式。','The Kubernetes runtime provisions workspace resources centrally (default 250m/2 CPU, 256Mi/4Gi) and runs each workspace as an isolated Pod; read-only root filesystem, dependency download cache and privileged mode are not supported.')}</div>`:''}
   </section>
   <section class="sandbox-card sandbox-native-card" data-sandbox-drivers="native">
     <div class="sandbox-native-callout">
@@ -912,13 +916,16 @@ async function saveAsset(e){e.preventDefault();const f=e.currentTarget,items=sta
     const driver=f.elements.driver.value;
     const sandbox={driver,toolchain:f.elements.toolchain.value.trim(),environment:JSON.parse(f.elements.environment.value||'{}')};
     if(driver==='docker'){
+      const k8s=platformUsesKubernetes();
       sandbox.dockerfile={content:f.elements.dockerfileContent.value,files:sandboxContextFiles(f)};
-      sandbox.readOnlyRootFS=f.elements.readOnlyRootFS.checked;
-      if(f.elements.dependencyCache?.checked&&!f.elements.dependencyCache.disabled)sandbox.dependencyCache=true;
-      sandbox.privileged=f.elements.privileged.checked;
-      if(f.elements.cpuCores.value)sandbox.cpuMillicores=Math.round(Number(f.elements.cpuCores.value)*1000);
-      if(f.elements.memoryMiB.value)sandbox.memoryMiB=Number(f.elements.memoryMiB.value);
-      if(f.elements.storageMiB.value)sandbox.storageMiB=Number(f.elements.storageMiB.value);
+      sandbox.readOnlyRootFS=k8s?false:!!f.elements.readOnlyRootFS?.checked;
+      if(!k8s&&f.elements.dependencyCache?.checked&&!f.elements.dependencyCache.disabled)sandbox.dependencyCache=true;
+      sandbox.privileged=k8s?false:!!f.elements.privileged?.checked;
+      if(!k8s){
+        if(f.elements.cpuCores?.value)sandbox.cpuMillicores=Math.round(Number(f.elements.cpuCores.value)*1000);
+        if(f.elements.memoryMiB?.value)sandbox.memoryMiB=Number(f.elements.memoryMiB.value);
+        if(f.elements.storageMiB?.value)sandbox.storageMiB=Number(f.elements.storageMiB.value);
+      }
     }
     Object.assign(value,sandbox);
   }

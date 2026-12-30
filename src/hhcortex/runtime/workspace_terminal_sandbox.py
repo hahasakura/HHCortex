@@ -370,10 +370,14 @@ _DOCKER_HOST_ENV_KEYS = [
     "DOCKER_CERT_PATH",
     "DOCKER_TLS_VERIFY",
     "XDG_RUNTIME_DIR",
+    "KUBECONFIG",
 ]
+_KUBE_ENV_PREFIX = "HHCORTEX_KUBE_"
 
 
 def docker_terminal_command(sandbox: Any, command: CommandSpec) -> TerminalCommand:
+    from .container_command import resolve_container_argv
+
     args = ["exec", "-it"]
     environment = command.environment if isinstance(command.environment, dict) else {}
     for value in append_environment(
@@ -389,8 +393,11 @@ def docker_terminal_command(sandbox: Any, command: CommandSpec) -> TerminalComma
     for key in _DOCKER_HOST_ENV_KEYS:
         if key in os.environ:
             host_env.append(key + "=" + os.environ[key])
+    for key in sorted(os.environ):
+        if key.startswith(_KUBE_ENV_PREFIX):
+            host_env.append(key + "=" + os.environ[key])
     return TerminalCommand(
-        argv=["docker", *args],
+        argv=resolve_container_argv(["docker", *args]),
         environment=host_env,
         cwd="",
         stdin=None,
@@ -667,13 +674,17 @@ def _sha256_hex(data: bytes | bytearray) -> str:
 
 
 async def _docker_inspect_identity(ctx: Any, name: str) -> bytes:
-    argv = [
-        shutil.which("docker") or "docker",
-        "inspect",
-        "--format",
-        "{{.State.Running}}|{{.Id}}|{{.State.StartedAt}}",
-        name,
-    ]
+    from .container_command import resolve_container_argv
+
+    argv = resolve_container_argv(
+        [
+            "docker",
+            "inspect",
+            "--format",
+            "{{.State.Running}}|{{.Id}}|{{.State.StartedAt}}",
+            name,
+        ]
+    )
 
     def run() -> tuple[bytes, BaseException | None]:
         try:
@@ -876,18 +887,22 @@ def sandbox_terminal_cleanup(sandbox: Any, home: str) -> None:
     path = posixpath.normpath(posixpath.join("/workspace", rel_slash, ".terminal-pid"))
     name = _docker_name(sandbox)
     try:
+        from .container_command import resolve_container_argv
+
         subprocess.run(
-            [
-                shutil.which("docker") or "docker",
-                "exec",
-                name,
-                "sh",
-                "-c",
-                DOCKER_TERMINAL_STOP_SCRIPT,
-                "terminal-stop",
-                path,
-                os.path.basename(home),
-            ],
+            resolve_container_argv(
+                [
+                    "docker",
+                    "exec",
+                    name,
+                    "sh",
+                    "-c",
+                    DOCKER_TERMINAL_STOP_SCRIPT,
+                    "terminal-stop",
+                    path,
+                    os.path.basename(home),
+                ]
+            ),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=3.0,

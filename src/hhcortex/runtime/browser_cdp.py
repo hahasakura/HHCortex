@@ -372,14 +372,21 @@ class PipeTransport:
 async def dial_docker_cdp(ctx: Any, container: str) -> tuple[PipeTransport | None, Exception | None]:
     if ctx_cancelled(ctx):
         return None, ctx_error(ctx)
-    try:
-        proc = await asyncio.create_subprocess_exec(
+    from .container_command import resolve_container_argv
+
+    argv = resolve_container_argv(
+        [
             "docker",
             "exec",
             "-i",
             container,
             "node",
             "/opt/agentflow/cdp-relay.mjs",
+        ]
+    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,

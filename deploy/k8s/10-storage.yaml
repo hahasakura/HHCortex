@@ -1,4 +1,4 @@
-# 本地静态 PV：数据落在 k8s-node02 的 /var/lib/hhcortex 下（与旧 loopforge 命名空间隔离）。
+# 本地静态 PV：数据落在 k8s-node02 的 /var/lib/hhcortex 下。
 # 部署前需先在 node02 上创建目录：
 #   mkdir -p /var/lib/hhcortex/data /var/lib/hhcortex/mysql
 apiVersion: storage.k8s.io/v1

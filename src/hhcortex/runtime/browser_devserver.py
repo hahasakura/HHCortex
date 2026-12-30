@@ -257,17 +257,21 @@ async def dial_exec_port(ctx: Any, name: str, *args: str) -> tuple[ExecConn | No
 
 
 async def dial_docker_port(ctx: Any, container: str, port: int) -> tuple[ExecConn | None, Exception | None]:
-    return await dial_exec_port(
-        ctx,
-        "docker",
-        "exec",
-        "-i",
-        container,
-        "node",
-        "-e",
-        DEV_SERVER_PIPE_SCRIPT,
-        str(port),
+    from .container_command import resolve_container_argv
+
+    argv = resolve_container_argv(
+        [
+            "docker",
+            "exec",
+            "-i",
+            container,
+            "node",
+            "-e",
+            DEV_SERVER_PIPE_SCRIPT,
+            str(port),
+        ]
     )
+    return await dial_exec_port(ctx, argv[0], *argv[1:])
 
 
 async def _default_dev_server_dial(ctx: Any, endpoint: Any, port: int) -> Any:

@@ -385,7 +385,7 @@ def filter_agents_for_project(agents: list[Any], project_id: str) -> list[Any]:
     out: list[Any] = []
     for agent in agents:
         owner = (getattr(agent, "project_id", "") or "").strip()
-        if owner == project_id or (owner != "" and bool(getattr(agent, "shared", False))):
+        if owner in ("", "platform") or owner == project_id or bool(getattr(agent, "shared", False)):
             out.append(agent)
     return out
 
@@ -1191,28 +1191,38 @@ class CatalogHandlers(HandlerBase):
             v.id = (v.id or "").strip()
             v.project_id = (v.project_id or "").strip()
             existing = await gh.await_maybe(catalog.agent(v.id))
+            existing_owner = (
+                (getattr(existing, "project_id", "") or "").strip()
+                if existing is not None
+                else ""
+            )
+            existing_platform = existing is not None and existing_owner in ("", "platform")
             if existing is not None:
-                if (getattr(existing, "project_id", "") or "").strip() == "":
+                if existing_platform:
                     denied = await pa.require_platform_admin(request, self.server)
                     if denied is not None:
                         return denied
-                if v.project_id == "":
-                    v.project_id = (getattr(existing, "project_id", "") or "").strip()
-                if (
-                    getattr(existing, "project_id", "") != ""
-                    and getattr(existing, "project_id", "") != v.project_id
-                ):
-                    return gh.json_response(
-                        {
-                            "error": locale.text(
-                                lang,
-                                "角色标识已被其他项目使用",
-                                "This role ID is already used by another project.",
-                            )
-                        },
-                        409,
-                    )
+                    # Platform-level generic roles always stay owned by the platform.
+                    v.project_id = ""
+                else:
+                    if v.project_id == "platform":
+                        v.project_id = ""
+                    if v.project_id == "":
+                        v.project_id = existing_owner
+                    if existing_owner != "" and existing_owner != v.project_id:
+                        return gh.json_response(
+                            {
+                                "error": locale.text(
+                                    lang,
+                                    "角色标识已被其他项目使用",
+                                    "This role ID is already used by another project.",
+                                )
+                            },
+                            409,
+                        )
             else:
+                if v.project_id == "platform":
+                    v.project_id = ""
                 try:
                     _ids_domain().validate_resource_id(v.id)
                 except Exception as exc:
@@ -1220,27 +1230,26 @@ class CatalogHandlers(HandlerBase):
                         {"error": locale.text(lang, "角色", "Role ") + str(exc)}, 400
                     )
             if v.project_id == "":
-                return gh.json_response(
-                    {
-                        "error": locale.text(
-                            lang, "角色需要 projectId", "Role requires projectId."
-                        )
-                    },
-                    400,
+                # A role without projectId is a platform-level generic role (通用角色)
+                # shared by every project; only platform administrators may maintain it.
+                denied = await pa.require_platform_admin(request, self.server)
+                if denied is not None:
+                    return denied
+                v.shared = bool(getattr(existing, "shared", False)) if existing is not None else False
+            else:
+                projects = self._projects()
+                project = (
+                    await gh.await_maybe(projects.project(v.project_id))
+                    if projects is not None
+                    else None
                 )
-            projects = self._projects()
-            project = (
-                await gh.await_maybe(projects.project(v.project_id))
-                if projects is not None
-                else None
-            )
-            if project is None:
-                return gh.json_response({"error": "project not found"}, 404)
-            denied = await pa.require_project_writer(
-                request, self.server, v.project_id
-            )
-            if denied is not None:
-                return denied
+                if project is None:
+                    return gh.json_response({"error": "project not found"}, 404)
+                denied = await pa.require_project_writer(
+                    request, self.server, v.project_id
+                )
+                if denied is not None:
+                    return denied
             try:
                 validate_catalog_agent_executor(v)
             except Exception as exc:

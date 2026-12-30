@@ -71,13 +71,45 @@ def _docker_json(ctx: object, args: list[str], timeout: float) -> str:
     return proc.stdout.decode("utf-8", errors="replace")
 
 
+def _conversation_backend() -> str:
+    try:
+        from .container_command import container_backend
+
+        return container_backend()
+    except Exception:
+        return "docker"
+
+
+def _validate_kubernetes_relay(host: str, network: str) -> tuple[str, str, str | None]:
+    if host == "":
+        return (
+            "",
+            "",
+            "Kubernetes 容器网络需要设置 AGENTFLOW_CONVERSATION_RELAY_HOST（平台 Pod IP）",
+        )
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return "", "", f"invalid AGENTFLOW_CONVERSATION_RELAY_HOST {host!r} for kubernetes network"
+    return host, network, None
+
+
 async def conversation_docker_access(ctx: object = None) -> tuple[str, str, str | None]:
     host = (os.environ.get("AGENTFLOW_CONVERSATION_RELAY_HOST") or "").strip()
     network = (os.environ.get("AGENTFLOW_CONVERSATION_DOCKER_NETWORK") or "").strip()
     if any(ch in host for ch in "/\\\r\n\x00") or any(ch in network for ch in "\r\n\x00"):
         return "", "", "invalid conversation network configuration"
+    if network == "kubernetes":
+        return _validate_kubernetes_relay(host, network)
     if host != "" and network != "":
         return host, network, None
+    if _conversation_backend() == "kubernetes":
+        return (
+            "",
+            "",
+            "Kubernetes 容器网络需要同时设置 AGENTFLOW_CONVERSATION_RELAY_HOST 和 "
+            "AGENTFLOW_CONVERSATION_DOCKER_NETWORK=kubernetes",
+        )
     docker_present = os.path.exists("/.dockerenv")
     podman_present = os.path.exists("/run/.containerenv")
     if not docker_present and not podman_present and os.environ.get("KUBERNETES_SERVICE_HOST", "") == "":

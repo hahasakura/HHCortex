@@ -1,10 +1,12 @@
-# 一次性 BuildKit Job：用 node02 上的 loopforge-data PVC 里的构建上下文构建并推送 HHCortex 平台镜像。
-# 运行前确认 /var/lib/loopforge/data/bootstrap/hhcortex-20261229/context 已就绪。
+# 一次性 BuildKit Job：用 node02 上构建数据 PVC 里的构建上下文构建并推送 HHCortex 平台镜像。
+# 运行前确认 node02 上 bootstrap/hhcortex-20261229/context 已就绪。
+# 注意：本清单当前仍在旧命名空间（namespace / claimName 见下）下运行，构建上下文与缓存暂存于该命名空间的 PVC；
+# 待旧命名空间退役并把构建数据迁到 hhcortex 命名空间后，一并改为 hhcortex/hhcortex-build。
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: hhcortex-build-platform
-  namespace: loopforge
+  namespace: hhcortex
   labels:
     app.kubernetes.io/managed-by: hhcortex-deploy
     hhcortex.dev/role: image-build
@@ -31,7 +33,7 @@ spec:
             - --local
             - dockerfile=/context
             - --output
-            - type=image,name=crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261229-r5,push=true
+            - type=image,name=crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261229-r7,push=true
           securityContext:
             privileged: true
           resources:
@@ -55,7 +57,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: loopforge-data
+            claimName: hhcortex-data
         - name: registry
           secret:
             secretName: registry-auth

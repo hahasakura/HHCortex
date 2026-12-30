@@ -206,7 +206,8 @@ class SharedSchedulesMixin:
             if isinstance(value, dict):
                 profile = models.AgentDefinition.from_wire(value)
                 ref.name, ref.project_id = profile.name, profile.project_id
-                return ref, profile.shared, True
+                platform_owned = (profile.project_id or "").strip() in ("", "platform")
+                return ref, profile.shared or platform_owned, True
             return ref, False, False
         if ref.type == "skill":
             raw = (

@@ -1537,7 +1537,11 @@ class CatalogRepo(
             if agent is None:
                 raise ValueError(f"角色 {go_quote(agent_id)} 不存在")
             owner = (agent.project_id or "").strip()
-            if owner == "" or (owner != project_id and not agent.shared):
+            if owner in ("", "platform"):
+                # Platform-level generic role: usable by every project and never
+                # "shared" on behalf of a single project.
+                continue
+            if owner != project_id and not agent.shared:
                 raise ValueError(f"角色 {go_quote(agent.name)} 不属于当前项目且尚未共享")
             if not agent.shared and agent_id not in seen:
                 seen.add(agent_id)

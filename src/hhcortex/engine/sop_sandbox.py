@@ -296,7 +296,20 @@ class SopSandboxMixin:
 
         def supported(profile: SandboxProfile) -> bool:
             if profile.driver == _SANDBOX_DRIVER_DOCKER:
-                return docker_available and not profile.privileged
+                if not (docker_available and not profile.privileged):
+                    return False
+                try:
+                    from hhcortex.runtime.container_command import (
+                        container_backend,
+                        require_container_sandbox,
+                    )
+                    from hhcortex.runtime.sandbox_manager import kubernetes_profile_problem
+
+                    if container_backend() == "kubernetes" and require_container_sandbox():
+                        return kubernetes_profile_problem(profile) == ""
+                except Exception:
+                    pass
+                return True
             return native_available(profile.driver)
 
         async def bind(profile: SandboxProfile) -> bool:

@@ -127,17 +127,21 @@ async def start_git_ssh_relay(
         raise RuntimeError(f"prepare Docker Git SSH relay: {exc}") from exc
 
     name = _attr(sandbox, "name")
-    argv = [
-        "docker",
-        "exec",
-        "-i",
-        "--workdir",
-        "/",
-        str(name or ""),
-        DOCKER_GIT_TOOLS_MOUNT + "/bin/agentflow-helper",
-        GIT_SSH_AGENT_RELAY_COMMAND,
-        relay.dir,
-    ]
+    from .container_command import resolve_container_argv
+
+    argv = resolve_container_argv(
+        [
+            "docker",
+            "exec",
+            "-i",
+            "--workdir",
+            "/",
+            str(name or ""),
+            DOCKER_GIT_TOOLS_MOUNT + "/bin/agentflow-helper",
+            GIT_SSH_AGENT_RELAY_COMMAND,
+            relay.dir,
+        ]
+    )
     try:
         proc = subprocess.Popen(  # noqa: ASYNC220 - relay needs the stdin pipe
             argv,

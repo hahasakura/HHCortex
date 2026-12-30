@@ -158,6 +158,9 @@ async def install_workspace_git_helper(ctx: Any, sandbox: Any, root: str) -> Non
 
 
 async def _run_combined(ctx: Any, args: list[str]) -> tuple[bytes, BaseException | None]:
+    from .container_command import resolve_container_argv
+
+    args = resolve_container_argv(list(args))
     try:
         proc = await asyncio.create_subprocess_exec(
             *args,
@@ -174,6 +177,9 @@ async def _run_combined(ctx: Any, args: list[str]) -> tuple[bytes, BaseException
 
 
 async def _capture_output(ctx: Any, args: list[str]) -> tuple[bytes, BaseException | None]:
+    from .container_command import resolve_container_argv
+
+    args = resolve_container_argv(list(args))
     try:
         proc = await asyncio.create_subprocess_exec(
             *args,

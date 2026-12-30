@@ -34,6 +34,15 @@ export function personalEngineConfigured(user, engine) {
   }
 }
 
+// Executors that can run on a personal execution machine's own account login.
+export const RUNNER_LOGIN_EXECUTORS = ["codex", "claude-code", "agy"];
+
+export function usesRunnerLogin(machine, executor) {
+  return RUNNER_LOGIN_EXECUTORS.includes(executor) &&
+    (machine?.runtimes || []).some((runtime) =>
+      runtime.provider === executor && runtime.authMode !== "personal" && runtime.status !== "disabled");
+}
+
 export const modelEngine = (model) => model?.engine || defaultEngine;
 
 const modelEnginePrefix = (id) => /^([a-z][a-z0-9-]*):./.exec(id || "")?.[1];

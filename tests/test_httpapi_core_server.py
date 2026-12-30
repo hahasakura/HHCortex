@@ -186,6 +186,7 @@ async def test_openapi_observability_and_bind_cli_script(tmp_path):
 async def test_bootstrap_payload_has_sorted_keys_and_defaults(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("AGENTFLOW_SCHEDULER_ENABLED", raising=False)
     monkeypatch.delenv("AGENTFLOW_PUBLIC_URL", raising=False)
+    monkeypatch.delenv("AGENTFLOW_CONTAINER_COMMAND", raising=False)
     async with _store() as store:
         server = new_server(store=store, docker_ready=False)
         async with _client(server) as client:
@@ -215,7 +216,7 @@ async def test_bootstrap_payload_has_sorted_keys_and_defaults(monkeypatch: pytes
                 "workflows",
             ]
             assert list(data) == expected_keys
-            assert data["capabilities"] == {"docker": False}
+            assert data["capabilities"] == {"docker": False, "kubernetes": False}
             assert data["schedulerEnabled"] is True
             for key in (
                 "agents",

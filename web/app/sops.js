@@ -5,9 +5,10 @@ function renderCatalogScopes(){
   const sopShared=workflows.filter(w=>!catalogGeneric(w)&&w.status!=='archived'&&catalogShared(w.projectId,w.shared)).length;
   const sopGeneric=workflows.filter(w=>catalogGeneric(w)).length;
   const agentProject=agents.filter(a=>catalogOwned(a.projectId)).length;
-  const agentShared=agents.filter(a=>catalogShared(a.projectId,a.shared)).length;
+  const agentShared=agents.filter(a=>!!a.projectId&&a.projectId!=='platform'&&a.shared&&a.projectId!==state.projectFilter).length;
+  const agentGeneric=agents.filter(a=>agentPlatformOwned(a)).length;
   const set=(id,n)=>{const el=document.querySelector(`[data-scope-count="${id}"]`);if(el)el.textContent=n};
-  set('sop-project',owned.length-sopArchived);set('sop-shared',sopShared);set('sop-generic',sopGeneric);set('sop-archived',sopArchived);set('agent-project',agentProject);set('agent-shared',agentShared);
+  set('sop-project',owned.length-sopArchived);set('sop-shared',sopShared);set('sop-generic',sopGeneric);set('sop-archived',sopArchived);set('agent-project',agentProject);set('agent-shared',agentShared);set('agent-generic',agentGeneric);
   document.querySelectorAll('[data-scope-for]').forEach(bar=>{
     const current=bar.dataset.scopeFor==='agent'?state.agentScope:state.sopScope;
     bar.querySelectorAll('[data-scope]').forEach(btn=>btn.classList.toggle('on',btn.dataset.scope===current));
@@ -112,7 +113,14 @@ function sopResourceRequirements(w){
   const rows=[];
   if(usesRepo)rows.push({key:'run-repo',label:'GitHub 仓库（已绑定）',ok:true,hint:'使用项目已绑定的仓库。访问私有仓库或推送代码时需要在个人配置中配置 GitHub Token；未绑定仓库时可在任务工作区直接运行。'});
   if(w?.autoSelectSandbox)rows.push({key:'run-sandbox',label:'由 Agent 选择沙箱',ok:true,hint:'启动时按项目和任务选择运行沙箱。'});
-  else if(driver==='docker')rows.push({key:'run-docker',label:'Docker',ok:state.data?.capabilities?.docker!==false,hint:state.data?.capabilities?.docker===false?'平台连不上 Docker，这个 LOOP 现在跑不了。重新运行 scripts/install.sh 会自动安装并挂载 Docker。':'在隔离的 Docker 沙箱里运行，首次运行会构建镜像，需要几分钟。'});
+  else if(driver==='docker'){
+    const caps=state.data?.capabilities||{};
+    const k8s=caps.kubernetes===true;
+    const ok=k8s||caps.docker!==false;
+    const label=k8s?lfT('Kubernetes 运行时','Kubernetes runtime'):'Docker';
+    const hint=k8s?lfT('在 Kubernetes 集群的独立工作区 Pod 中运行：内置镜像直接复用，自定义 Dockerfile 由集群 BuildKit 构建。','Runs in an isolated workspace Pod in the Kubernetes cluster: the built-in image is reused directly and custom Dockerfiles are built by the cluster BuildKit.'):(caps.docker===false?'平台连不上 Docker，这个 LOOP 现在跑不了。重新运行 scripts/install.sh 会自动安装并挂载 Docker。':'在隔离的 Docker 沙箱里运行，首次运行会构建镜像，需要几分钟。');
+    rows.push({key:'run-docker',label,ok,hint});
+  }
   return rows;
 }
 function sopRunRequirements(w){

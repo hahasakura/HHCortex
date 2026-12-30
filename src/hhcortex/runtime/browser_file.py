@@ -96,6 +96,9 @@ async def _workspace_file_exec(
         file,
         str(DEV_SERVER_BODY_LIMIT),
     ]
+    from .container_command import resolve_container_argv
+
+    args = resolve_container_argv(args)
     try:
         proc = await asyncio.create_subprocess_exec(
             *args,

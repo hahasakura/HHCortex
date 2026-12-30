@@ -1,4 +1,4 @@
-# MySQL 8.4（镜像与旧 loopforge 部署一致，node02 已有缓存）。
+# MySQL 8.4（沿用 node02 已有镜像缓存）。
 # 依赖 Secret hhcortex-mysql（由 deploy/k8s/deploy.sh 生成）：
 #   MYSQL_ROOT_PASSWORD / MYSQL_PASSWORD / MYSQL_USER=hhcortex / MYSQL_DATABASE=hhcortex
 apiVersion: v1

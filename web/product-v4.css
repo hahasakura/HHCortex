@@ -3036,7 +3036,7 @@ html[data-theme="dark"] #runnersView .runner-runtime-icon:is(.codex,.claude-code
 #agentsView .agent-row-who b{font-weight:500;line-height:20px;color:var(--hu-text)}
 #agentsView .agent-row-who small{display:block;margin-top:6px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--hu-muted);font-size:12px}
 #agentsView .agent-row-tag{margin-left:6px;color:var(--hu-muted);font-size:12px;font-weight:400;line-height:1}
-#agentsView .agent-row-tag.shared{color:var(--hu-accent)}
+#agentsView .agent-row-tag.shared,#agentsView .agent-row-tag.generic{color:var(--hu-accent)}
 #agentsView .agent-row-model{color:var(--hu-text);font-size:13px}
 #agentsView .agent-row-model.none{color:var(--hu-faint)}
 #agentsView .agent-row-config{color:var(--hu-muted);font-size:13px}

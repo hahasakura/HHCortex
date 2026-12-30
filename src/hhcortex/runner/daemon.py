@@ -489,10 +489,12 @@ def _looks_like_gone_message(text: str) -> bool:
 
 def _run_docker(args: list[str], *, ctx: Any = None) -> tuple[bytes, BaseException | None]:
     del ctx
-    binary = shutil.which("docker") or "docker"
+    from hhcortex.runtime.container_command import resolve_container_argv
+
     try:
-        proc = subprocess.run([binary, *args], capture_output=True, check=False)
-    except OSError as exc:
+        argv = resolve_container_argv(["docker", *args])
+        proc = subprocess.run(argv, capture_output=True, check=False)
+    except (OSError, RuntimeError) as exc:
         return b"", exc
     out = proc.stdout or b""
     err_out = proc.stderr or b""
@@ -503,10 +505,14 @@ def _run_docker(args: list[str], *, ctx: Any = None) -> tuple[bytes, BaseExcepti
 
 def _docker_lookpath(ctx: Any = None) -> tuple[str, bool]:
     del ctx
-    found = shutil.which("docker")
-    if not found:
+    from hhcortex.runtime.container_command import container_available, container_executable
+
+    if not container_available():
         return "", False
-    return found, True
+    try:
+        return container_executable(), True
+    except RuntimeError:
+        return "", False
 
 
 def cleanup_docker_workspace(ctx: Any, workspace: str) -> None:

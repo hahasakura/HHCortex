@@ -431,13 +431,15 @@ def live_docker_sandbox(workspace: str) -> bool:
         return False
     name = "agentflow-" + os.path.basename(workspace)
     try:
+        from hhcortex.runtime.container_command import resolve_container_argv
+
         result = subprocess.run(
-            ["docker", "inspect", name],
+            resolve_container_argv(["docker", "inspect", name]),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,
         )
-    except OSError:
+    except (OSError, RuntimeError):
         return False
     return result.returncode == 0
 

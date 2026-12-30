@@ -379,7 +379,9 @@ def conversation_setup_output(output: bytes | str) -> str:
 
 
 async def _run_command(ctx: Any, argv: list[str], timeout: float | None = None) -> tuple[int, bytes]:
-    resolved = list(argv)
+    from .container_command import resolve_container_argv
+
+    resolved = resolve_container_argv(list(argv))
     if resolved and os.path.dirname(resolved[0]) == "":
         found = shutil.which(resolved[0])
         if found is not None:

@@ -70,10 +70,9 @@ _INT64_MAX = (1 << 63) - 1
 
 
 def _resolve_docker_executable(argv: list[str]) -> list[str]:
-    resolved = list(argv)
-    if resolved and resolved[0] == "docker":
-        resolved[0] = shutil.which("docker") or "docker"
-    return resolved
+    from .container_command import resolve_container_argv
+
+    return resolve_container_argv(argv)
 
 
 async def _run_output_separate(

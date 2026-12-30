@@ -758,6 +758,8 @@ const PRODUCTION_SOPS=new Set(['issue-fix-production','requirement-development-p
 function catalogOwned(projectId){return !!state.projectFilter&&projectId===state.projectFilter}
 function catalogForeign(projectId){return !!projectId&&projectId!==state.projectFilter}
 function catalogShared(projectId,shared){return !projectId||(!!shared&&projectId!==state.projectFilter)}
+// Platform-level generic roles (通用角色) have no owning project; every project may use them.
+function agentPlatformOwned(agent){const owner=String(agent?.projectId||'').trim();return !owner||owner==='platform'}
 function catalogVisible(projectId,shared){return catalogOwned(projectId)||catalogShared(projectId,shared)}
 // Generic templates are platform-provided and project independent: every
 // project sees them, but they are read-only blueprints until adopted.
@@ -774,7 +776,7 @@ function agentWizardSubject(){
 }
 // Platform roles (no project) are used by every project; like platform rules
 // and skills only administrators may change them. Others copy them first.
-function agentPlatformLocked(a){return !!a?.id&&!a.projectId&&(state.data.agents||[]).some(x=>x.id===a.id)&&!isPlatformAdmin()}
+function agentPlatformLocked(a){return !!a?.id&&agentPlatformOwned(a)&&(state.data.agents||[]).some(x=>x.id===a.id)&&!isPlatformAdmin()}
 function agentWizardForeign(a){
   if(catalogGeneric(state.workflow))return !isPlatformAdmin();
   return catalogForeign(a?.projectId)||agentPlatformLocked(a);
@@ -822,7 +824,7 @@ function scopedWorkflows(){
 }
 function catalogAgents(){return (state.data?.agents||[]).filter(a=>catalogVisible(a.projectId,a.shared))}
 function projectWorkflowAgent(agent,projectId){
-  return !!agent.projectId&&(agent.projectId===projectId||agent.shared);
+  return agentPlatformOwned(agent)||(!!agent.projectId&&(agent.projectId===projectId||agent.shared));
 }
 function workflowAgents(){
   if(catalogGeneric(state.workflow))return state.genericTemplateAgents||[];
@@ -953,7 +955,7 @@ async function refreshGenericWorkflowRoles(){
     renderProperties();
   }
 }
-function scopedAgents(){const all=state.data?.agents||[];return state.agentScope==='shared'?all.filter(a=>catalogShared(a.projectId,a.shared)):all.filter(a=>catalogOwned(a.projectId))}
+function scopedAgents(){const all=state.data?.agents||[];if(state.agentScope==='generic')return all.filter(a=>agentPlatformOwned(a));return state.agentScope==='shared'?all.filter(a=>!!a.projectId&&a.projectId!=='platform'&&a.shared&&a.projectId!==state.projectFilter):all.filter(a=>catalogOwned(a.projectId))}
 function visibleAssets(items){return (items||[]).filter(assetVisible)}
 function visibleMCPAssets(items){const uid=state.currentUser&&!state.currentUser.isGuest?Number(state.currentUser.id):0;return (items||[]).filter(item=>item.scope==='project'?item.projectId===state.projectFilter:item.scope==='personal'&&!item.marketId&&uid>0&&Number(item.ownerUserId)===uid)}
 function projectQuery(){return state.projectFilter?`?projectId=${encodeURIComponent(state.projectFilter)}`:''}
@@ -1370,7 +1372,7 @@ function bind(){
   $$('.generic-template-close').forEach(b=>b.onclick=()=>$('#genericTemplateModal').classList.remove('open'));
   $('#confirmGenericTemplate')&&($('#confirmGenericTemplate').onclick=adoptGenericTemplate);
   $('#runGenericTemplateDirect')&&($('#runGenericTemplateDirect').onclick=()=>{const id=state.genericTemplateId;$('#genericTemplateModal').classList.remove('open');if(!id)return toast('请先选择通用模板');openRunModal(id)});
-  $('#confirmRun').onclick=startRun; $('#newAgent').onclick=()=>openAgentWizard();
+  $('#confirmRun').onclick=startRun; $('#newAgent').onclick=()=>openNewAgent();
   $('#agentForm').onsubmit=saveAgent;
   $('#agentForm').elements.executorId?.addEventListener('change',e=>applyAgentModelUI(e.target.value,'','',true));
   bindAgentPicker('#agentModelPicker',renderAgentModelPicker);

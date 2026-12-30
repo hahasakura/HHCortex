@@ -229,14 +229,9 @@ prepareDependencyCache = prepare_dependency_cache
 
 
 def _resolve_docker_argv(args: list[str]) -> list[str]:
-    resolved = list(args)
-    if resolved and resolved[0] == "docker":
-        import shutil
+    from .container_command import resolve_container_argv
 
-        found = shutil.which("docker")
-        if found:
-            resolved[0] = found
-    return resolved
+    return resolve_container_argv(args)
 
 
 async def _run_output(ctx: Any, args: list[str]) -> tuple[bytes, BaseException | None]:

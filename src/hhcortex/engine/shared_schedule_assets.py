@@ -8,7 +8,7 @@ from hhcortex.domain.preview import is_preview_build_agent
 def shared_schedule_asset_visible(project_id: str, kind: str, owner: str, shared: bool) -> Exception | None:
     project_id = (project_id or "").strip()
     owner = (owner or "").strip()
-    if shared or (project_id != "" and owner == project_id):
+    if shared or owner in ("", "platform") or (project_id != "" and owner == project_id):
         return None
     return ValueError(f"共享任务使用的{kind}不属于当前项目且尚未共享")
 

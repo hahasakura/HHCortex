@@ -14,7 +14,7 @@ import HarnessIcon from "./HarnessIcon";
 import SlidingTabs from "./SlidingTabs";
 import { api, canChatInProject, canManageProjectRepos, write } from "./api";
 import { usePanelPresence } from "./usePanelPresence";
-import { EXECUTORS, personalEngineConfigured } from "./engines.js";
+import { EXECUTORS, personalEngineConfigured, usesRunnerLogin } from "./engines.js";
 import { openCredentialSettings } from "./credentials";
 import { uiText } from "./display-copy.js";
 import "./quick-access-wizard.css";
@@ -34,6 +34,29 @@ export function sharedModelNames(models, fallback = "") {
   return list
     .map((id) => (id === "deepseek-v4.1-flash" ? "Deepseek-V4.1-Flash" : id))
     .join(listSeparator());
+}
+
+// Executors usable through a personal execution machine's own account login.
+export function runnerLoginExecutors(machines = [], userId = null) {
+  const seen = new Set();
+  const out = [];
+  for (const machine of machines || []) {
+    if (userId != null && machine?.ownerUserId != null &&
+        Number(machine.ownerUserId) !== Number(userId)) continue;
+    if (machine?.supportsConversation === false) continue;
+    for (const cli of EXECUTORS) {
+      if (!usesRunnerLogin(machine, cli.id)) continue;
+      const name = machine.name || machine.id || "";
+      const key = `${cli.id}:${machine.id || name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        id: cli.id,
+        label: name ? uiText(`${cli.label}（${name}）`, `${cli.label} (${name})`) : cli.label,
+      });
+    }
+  }
+  return out;
 }
 
 const wizardSteps = () => [
@@ -752,6 +775,7 @@ export default function QuickAccessWizard({
   const [credentialUser, setCredentialUser] = useState(null);
   const storedUser = credentialUser?.id === user?.id ? credentialUser || user : user;
   const { id: userId, loginName, chineseName, isPlatformAdmin, platformRole, isGuest } = user || {};
+  const [runnerMachines, setRunnerMachines] = useState([]);
   const [credentialsPending, setCredentialsPending] = useState(false);
   const [gitHttpHosts, setGitHttpHosts] = useState([]);
   const [gongfengHost, setGongfengHost] = useState("");
@@ -934,6 +958,7 @@ export default function QuickAccessWizard({
     setGitToken("");
     setGitVerify(null);
     setCredentialUser(null);
+    setRunnerMachines([]);
     setCredentialsPending(false);
     setGitHttpHosts([]);
     setCompletedSummary(null);
@@ -1032,11 +1057,20 @@ export default function QuickAccessWizard({
         .catch(() => {
           if (current()) setSSHCredentials({ userId, keys: [], error: true });
         });
+      api("/api/runners?mine=1")
+        .then((rows) => {
+          if (current()) setRunnerMachines(Array.isArray(rows) ? rows : []);
+        })
+        .catch(() => {});
     };
     const credentialsChanged = (event) => {
       if (event.source !== window.parent || event.origin !== location.origin) return;
       if (event.data?.type === "agentflow-chat-resume-quick-access") {
         headingRef.current?.focus({ preventScroll: true });
+        refresh();
+        return;
+      }
+      if (event.data?.type === "agentflow-environments-changed") {
         refresh();
         return;
       }
@@ -1158,7 +1192,12 @@ export default function QuickAccessWizard({
   };
   const selectedRepo = (bindRepoNow && parsedRepo) || parseSavedRepo(defaultRepo, gongfengHost);
   const repoAccess = gitAccess(selectedRepo);
-  const readyCLIs = EXECUTORS.filter(cli => personalEngineConfigured(storedUser, cli.id));
+  const personalCLIs = EXECUTORS.filter(cli => personalEngineConfigured(storedUser, cli.id));
+  const personalCLIIds = new Set(personalCLIs.map(cli => cli.id));
+  const readyCLIs = [
+    ...personalCLIs,
+    ...runnerLoginExecutors(runnerMachines, userId).filter(cli => !personalCLIIds.has(cli.id)),
+  ];
   const cliReady = readyCLIs.length > 0 || Boolean(sponsoredModel);
   const nodes =
     activeWorkflow?.nodes?.filter((node) => node.type === "agent") ||
@@ -1443,7 +1482,7 @@ export default function QuickAccessWizard({
         workflow: provisionedWorkflow || activeWorkflow,
         roles: roles.map(({ id, name }) => ({ id, name })),
         gitAccess: gitAccess(parseSavedRepo(boundRepo, gongfengHost)),
-        cliNames: EXECUTORS.filter(cli => personalEngineConfigured(storedUser, cli.id)).map(cli => cli.label),
+        cliNames: readyCLIs.map(cli => cli.label),
       });
       setPhase("success");
       await onCompleted?.(targetProject?.id || "");

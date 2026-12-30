@@ -131,7 +131,7 @@ spec:
       terminationGracePeriodSeconds: 150
       initContainers:
         - name: prepare-data
-          image: crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261229-r9@sha256:762d4df134c6f68a5cf6df1bac9a38d3b04d6eec6ba55bc7006cae583c5695a0
+          image: crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261230-node-codex@sha256:a80500dbed6e5da198b49fcbe536e74668e9dfd41a4b4b095ac3c87158cc5c52
           imagePullPolicy: IfNotPresent
           command:
             - sh
@@ -142,7 +142,7 @@ spec:
               mountPath: /data
       containers:
         - name: platform
-          image: crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261229-r9@sha256:762d4df134c6f68a5cf6df1bac9a38d3b04d6eec6ba55bc7006cae583c5695a0
+          image: crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261230-node-codex@sha256:a80500dbed6e5da198b49fcbe536e74668e9dfd41a4b4b095ac3c87158cc5c52
           imagePullPolicy: IfNotPresent
           command: ["agentflow"]
           args:

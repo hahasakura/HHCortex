@@ -25,6 +25,16 @@ RUN apt-get update \
  && chmod 0755 /usr/local/bin/kubectl \
  && kubectl version --client \
  && rm -rf /var/lib/apt/lists/*
+# 平台本机的 AI 工作台会直接以 CLI 进程运行 Codex 等 Agent CLI，需要 Node.js/npm。
+# 直接复用 chatbot 构建阶段的 Node 22 运行时，并在构建期预装 Codex（避免运行时下载受限）。
+COPY --from=chatbot /usr/local/bin/node /usr/local/bin/node
+COPY --from=chatbot /usr/local/lib/node_modules /usr/local/lib/node_modules
+ARG CODEX_PACKAGE=@openai/codex@0.162.1
+RUN ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+ && node --version && npm --version \
+ && npm install -g --registry=https://registry.npmmirror.com --no-audit --no-fund "${CODEX_PACKAGE}" \
+ && codex --version
 WORKDIR /app
 COPY pyproject.toml LICENSE THIRD_PARTY_NOTICES.md ./
 COPY src/ ./src/

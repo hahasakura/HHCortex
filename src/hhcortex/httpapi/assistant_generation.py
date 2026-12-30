@@ -14,10 +14,12 @@ import copy
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import tempfile
 import uuid
 from typing import Any
+from urllib.parse import quote
 
 from . import gin_helpers as gh
 from .assistant_live import write_assistant_sse
@@ -105,8 +107,7 @@ def _build_codex_argv(binary: str, model: str, effort: str, prompt: str, base_ur
         "--ephemeral",
         "--skip-git-repo-check",
         "--ignore-rules",
-        "--sandbox",
-        "read-only",
+        "--dangerously-bypass-approvals-and-sandbox",
         "-c",
         'approval_policy="never"',
         "-c",
@@ -163,6 +164,150 @@ async def _checkpoint(handler: Any, generation: Any) -> None:
         pass
 
 
+async def _prepare_project_workspace(handler: Any, pending: Any, temp_dir: str) -> dict[str, Any]:
+    info: dict[str, Any] = {
+        "name": "",
+        "description": "",
+        "clone_url": "",
+        "branch": "",
+        "workspace": temp_dir,
+        "cloned": False,
+    }
+    project_id = str(getattr(pending, "project_id", "") or "")
+    if not project_id:
+        return info
+    try:
+        project = await _call_repo(handler, ("project", "Project"), project_id, default=None)
+    except Exception:
+        project = None
+    if project is None:
+        return info
+    info["name"] = str(_get(project, "name", default="") or "")
+    info["description"] = str(_get(project, "description", default="") or "")
+    repo_id = str(_get(project, "default_repository_id", "defaultRepositoryId", default="") or "")
+    if not repo_id:
+        return info
+    try:
+        repository = await _call_repo(handler, ("repository", "Repository"), repo_id, default=None)
+    except Exception:
+        repository = None
+    if repository is None:
+        return info
+    clone_url = str(_get(repository, "clone_url", "cloneUrl", default="") or "").strip()
+    branch = str(_get(repository, "default_branch", "defaultBranch", default="") or "").strip() or "main"
+    info["clone_url"] = clone_url
+    info["branch"] = branch
+    if not clone_url:
+        return info
+
+    workspace = os.path.join(temp_dir, "workspace")
+    os.makedirs(workspace, mode=0o700, exist_ok=True)
+    match = re.search(r"github\.com[/:]([^/]+)/([^/#?]+?)(?:\.git)?(?:$|[/?#])", clone_url)
+    if match:
+        owner, repo = match.group(1), match.group(2)
+        try:
+            import httpx
+
+            headers = {
+                "User-Agent": "HHCortex",
+                "Accept": "application/vnd.github+json",
+            }
+            async with httpx.AsyncClient(timeout=20.0, headers=headers, follow_redirects=True) as client:
+                tree_resp = await client.get(
+                    f"https://api.github.com/repos/{owner}/{repo}/git/trees/{quote(branch, safe='')}?recursive=1"
+                )
+                tree: list[dict[str, Any]] = []
+                if tree_resp.status_code == 200:
+                    tree_payload = tree_resp.json()
+                    if isinstance(tree_payload, dict) and isinstance(tree_payload.get("tree"), list):
+                        tree = [item for item in tree_payload["tree"] if isinstance(item, dict) and item.get("type") == "blob"]
+                paths = [str(item.get("path", "") or "") for item in tree if item.get("path")]
+                if paths:
+                    with open(os.path.join(workspace, "FILE_TREE.txt"), "w", encoding="utf-8") as handle:
+                        handle.write("\n".join(paths[:5000]) + "\n")
+
+                wanted: list[str] = []
+                docs_count = 0
+                for path in paths:
+                    lower = path.lower()
+                    parts = lower.split("/")
+                    if any(part in ("node_modules", ".git", "dist", "build", ".next", "venv", "__pycache__", "output") for part in parts):
+                        continue
+                    name = os.path.basename(lower)
+                    if name in ("readme.md", "architecture.md", "agents.md", "package.json", "pyproject.toml", "docker-compose.yml", "docker-compose.prod.yml", "makefile", "license"):
+                        wanted.append(path)
+                    elif "/" not in path and lower.endswith((".md", ".toml", ".json", ".yml", ".yaml", ".txt", ".template")):
+                        wanted.append(path)
+                    elif lower.startswith("docs/") and lower.endswith((".md", ".mdx")) and docs_count < 40:
+                        wanted.append(path)
+                        docs_count += 1
+                # De-duplicate and keep the fetch bounded.
+                wanted = list(dict.fromkeys(wanted))[:80]
+                semaphore = asyncio.Semaphore(16)
+
+                async def fetch_one(path: str) -> bool:
+                    async with semaphore:
+                        url = f"https://raw.githubusercontent.com/{owner}/{repo}/{quote(branch, safe='')}/{quote(path, safe='/')}"
+                        try:
+                            response = await client.get(url)
+                        except Exception:
+                            return False
+                        if response.status_code != 200:
+                            return False
+                        target = os.path.realpath(os.path.join(workspace, path))
+                        if not target.startswith(os.path.realpath(workspace) + os.sep):
+                            return False
+                        try:
+                            os.makedirs(os.path.dirname(target), exist_ok=True)
+                            with open(target, "wb") as handle:
+                                handle.write(response.content)
+                            return True
+                        except OSError:
+                            return False
+
+                fetched = await asyncio.gather(*(fetch_one(path) for path in wanted)) if wanted else []
+                if any(fetched) or paths:
+                    info["workspace"] = workspace
+                    info["cloned"] = True
+        except Exception:
+            pass
+        if info["cloned"]:
+            return info
+
+    # Fallback for non-GitHub repositories: shallow clone with a hard timeout.
+    git_env = os.environ.copy()
+    git_env["GIT_TERMINAL_PROMPT"] = "0"
+    clone = None
+    try:
+        clone = await asyncio.create_subprocess_exec(
+            "git",
+            "clone",
+            "--depth",
+            "1",
+            "--branch",
+            branch,
+            clone_url,
+            workspace,
+            cwd=temp_dir,
+            env=git_env,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        await asyncio.wait_for(clone.communicate(), timeout=30)
+        if clone.returncode == 0 and os.path.isdir(workspace):
+            info["workspace"] = workspace
+            info["cloned"] = True
+    except Exception:
+        if clone is not None:
+            try:
+                clone.kill()
+                await clone.wait()
+            except Exception:
+                pass
+    return info
+
+
 async def _run_generation(
     handler: Any,
     user: Any,
@@ -185,10 +330,24 @@ async def _run_generation(
             raise RuntimeError("请先在个人设置中配置 Codex API Key")
         base_url = str(_get(user, "codex_base_url", "CodexBaseURL", default="") or "").strip()
 
+        temp_dir = tempfile.mkdtemp(prefix="hhcortex-generation-")
+        project_info = await _prepare_project_workspace(handler, pending, temp_dir)
         messages = list(getattr(pending, "messages", None) or [])
         history = messages[:-1] if messages else []
         current = messages[-1].content if messages else ""
         prompt_parts: list[str] = []
+        if project_info.get("name") or project_info.get("description"):
+            project_bits = [str(project_info.get("name") or "")]
+            if project_info.get("description"):
+                project_bits.append(str(project_info["description"]))
+            prompt_parts.append("当前项目：" + " — ".join(x for x in project_bits if x))
+        if project_info.get("cloned"):
+            prompt_parts.append(
+                "项目资料已准备在当前工作目录：FILE_TREE.txt 是仓库目录树，并已下载 README、架构文档和关键配置文件。"
+                "请直接读取当前目录中的文件来回答用户问题，不要尝试克隆仓库或访问网络。"
+            )
+        elif project_info.get("clone_url"):
+            prompt_parts.append("项目仓库：" + str(project_info["clone_url"]))
         for item in history[-20:]:
             role = str(_get(item, "role", default="") or "")
             content = str(_get(item, "content", default="") or "")
@@ -202,7 +361,6 @@ async def _run_generation(
             + "\n\n".join(prompt_parts)
         )
 
-        temp_dir = tempfile.mkdtemp(prefix="hhcortex-generation-")
         codex_home = os.path.join(temp_dir, ".codex")
         os.makedirs(codex_home, mode=0o700, exist_ok=True)
         env = os.environ.copy()
@@ -210,9 +368,10 @@ async def _run_generation(
         env["CODEX_HOME"] = codex_home
         env["CODEX_API_KEY"] = api_key
         argv = _build_codex_argv(binary, model, effort, prompt, base_url)
+        workspace = str(project_info.get("workspace") or temp_dir)
         proc = await asyncio.create_subprocess_exec(
             *argv,
-            cwd=temp_dir,
+            cwd=workspace,
             env=env,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,

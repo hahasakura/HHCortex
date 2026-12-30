@@ -627,3 +627,27 @@ async def test_git_discovery_stops_before_parent_repository(tmp_path: pathlib.Pa
     await gw.C(None, str(workspace), "init", "-q")
     got = await gw.C(None, str(workspace), "rev-parse", "--show-toplevel")
     assert pathlib.Path(got).resolve() == workspace.resolve()
+
+def test_context_with_value_accepts_mapping_with_callable_values() -> None:
+    from starlette.requests import Request
+
+    from hhcortex.gitwork.context import as_context
+    from hhcortex.gitwork.http_credentials import with_http_remote
+
+    request = Request(
+        {
+            "type": "http",
+            "headers": [],
+            "method": "POST",
+            "path": "/api/issues/issue-1/dispatch-preflight",
+            "query_string": b"",
+            "scheme": "http",
+            "server": ("testserver", 80),
+        }
+    )
+    ctx = with_http_remote(request, "https://github.com/acme/app.git")
+    assert ctx.get("http_remote") == "https://github.com/acme/app.git"
+
+    copied = as_context({"existing": "value"}).with_value("added", "value")
+    assert copied.get("existing") == "value"
+    assert copied.get("added") == "value"

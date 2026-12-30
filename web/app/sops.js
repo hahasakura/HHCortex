@@ -299,7 +299,9 @@ async function renderWorkflowStartPreflight(host,workflow,options={}){
   host.innerHTML=`<h2>${escapeHTML(options.heading||lfT('本次运行条件','Run requirements'))}</h2><div data-preflight-result></div>${steps}`;
   const result=host.querySelector('[data-preflight-result]');
   const current=()=>host.isConnected&&host.workflowPreflightRequest===request;
-  options.onResult?.(false);
+  // Callers that already have a safe fallback (the server validates dispatch
+  // too) can keep confirming while the check runs instead of stalling on it.
+  options.onResult?.(!!options.optimistic);
   const status=document.createElement('div');
   status.className='sop-readiness-status';
   result.append(status);
@@ -339,6 +341,7 @@ async function renderWorkflowStartPreflight(host,workflow,options={}){
     options.onResult?.(!check.blocker&&!options.draft,check);
   }catch(error){
     if(!current())return;
+    options.onResult?.(false);
     status.innerHTML=`<p class="sop-readiness-blocker">${escapeHTML(error.message||lfT('未能检查运行条件','Could not check run requirements'))}</p><button type="button" class="button ghost small" data-check-retry>${lfT('重新检查','Check again')}</button>`;
     status.querySelector('[data-check-retry]').onclick=()=>renderWorkflowStartPreflight(host,workflow,options);
   }

@@ -772,3 +772,65 @@ async def test_analytics_grouped_dashboard_honors_personal_and_project_scope() -
     finally:
         await st.close()
 
+
+async def test_overview_dashboard_reuses_run_summaries() -> None:
+    """The overview+dashboard request must load run summaries once, not per consumer."""
+    import datetime as dt
+
+    st = await make_store()
+    try:
+        repo = make_repo(st)
+        at = utc(2026, 12, 1, 8)
+        issue = models.Issue(
+            id="issue-reuse",
+            project_id="p1",
+            kind="requirement",
+            assignee_user_id=7,
+        )
+        await st.issues.put_issue(issue)
+        for suffix, owner in (("a", 7), ("b", 7)):
+            run = models.Run(
+                id="run-reuse-" + suffix,
+                status="succeeded",
+                created_at=at,
+                updated_at=at,
+                execution_context=models.TelemetryContext(
+                    project_id="p1",
+                    issue_id="issue-reuse",
+                    responsible_user_id=owner,
+                ),
+            )
+            await st.runs.put_run(run)
+        calls = 0
+        original = st.runs.run_summaries_for
+
+        async def counted(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            return await original(*args, **kwargs)
+
+        st.runs.run_summaries_for = counted
+        base = {
+            "scope": "overview",
+            "include_dashboard": True,
+            "user_id": "7",
+            "grain": "month",
+            "time_zone": "UTC",
+        }
+        out = await repo.analytics(models.AnalyticsFilter(**base))
+        assert not out.data_errors
+        assert calls == 1
+
+        calls = 0
+        out = await repo.analytics(
+            models.AnalyticsFilter(
+                **base,
+                from_=at - dt.timedelta(days=1),
+                to=at + dt.timedelta(days=1),
+            )
+        )
+        assert not out.data_errors
+        # One windowed load plus one all-time load shared by MR and delivery stats.
+        assert calls == 2
+    finally:
+        await st.close()

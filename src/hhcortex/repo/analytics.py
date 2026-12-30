@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import datetime as dt
 from dataclasses import dataclass
 from typing import Any
@@ -297,9 +299,12 @@ class AnalyticsRepo(
             issue_list: list[models.Issue] = []
             run_list: list[models.Run] = []
             if overview:
-                run_list = await self.runs.run_summaries_for(filter, "") or []
-                issue_list = await self.issues.issue_analytics_views()
-                workflow_list = await self.catalog.workflows()
+                run_list, issue_list, workflow_list = await asyncio.gather(
+                    self.runs.run_summaries_for(filter, ""),
+                    self.issues.issue_analytics_views(),
+                    self.catalog.workflows(),
+                )
+                run_list = run_list or []
             else:
                 agent_list = await self.catalog.agents()
                 executor_list = await self.catalog.executors()
@@ -355,6 +360,24 @@ class AnalyticsRepo(
             for index, run in enumerate(run_list):
                 run_list[index] = analytics_priced_run(run)
             platform_runs = run_list
+            # Delivery/MR statistics need the all-time run set. Load or reuse
+            # it once here so mr_merge_analytics and the dashboard deliveries
+            # do not rebuild the same run summaries twice more per request.
+            all_time_runs: list[models.Run] | None = None
+            if (
+                overview
+                and filter.origin != "external"
+                and (filter.workflow_id != "" or filter.user_id != "")
+            ):
+                if is_zero(filter.from_) and is_zero(filter.to):
+                    all_time_runs = platform_runs
+                else:
+                    all_time_runs = (
+                        await self.runs.run_summaries_for(
+                            dataclasses.replace(filter, from_=None, to=None), ""
+                        )
+                        or []
+                    )
             try:
                 await self.analytics_activity(
                     filter, issue_list, platform_runs, out
@@ -1023,7 +1046,7 @@ class AnalyticsRepo(
                 return out
             try:
                 merged, missing_merge_time = await self.mr_merge_analytics(
-                    filter, issues_by_id
+                    filter, issues_by_id, all_time_runs
                 )
             except Exception:
                 out.data_errors.append("交付统计读取失败")
@@ -1040,6 +1063,12 @@ class AnalyticsRepo(
                         workflow_defs,
                         signals,
                         out,
+                        all_time_runs=all_time_runs,
+                        all_time_merges=(
+                            out.mr_merges
+                            if is_zero(filter.from_) and is_zero(filter.to)
+                            else None
+                        ),
                     )
                 except Exception:
                     out.data_errors.append("统计趋势读取失败")

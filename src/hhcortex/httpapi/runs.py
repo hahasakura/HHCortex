@@ -11,6 +11,7 @@ import copy
 import datetime as dt
 import json as _json
 import re
+import time
 from typing import Any
 
 from starlette.requests import Request
@@ -37,6 +38,60 @@ from .workspace_preparation import WorkspacePreparationMixin
 from .workspace_restore import WorkspaceRestoreMixin, is_workspace_in_use
 
 RUN_SUMMARY_EVENT_LIMIT = 80
+# The observability page re-requests the same analytics snapshot on tab and
+# filter switches; a short TTL absorbs those repeats without serving stale
+# data for long. Keyed by the fully resolved filter (including visibility).
+ANALYTICS_SNAPSHOT_CACHE_TTL = 5.0
+ANALYTICS_SNAPSHOT_CACHE_MAX = 32
+
+
+def _analytics_cache_key(filter: Any) -> tuple[Any, ...]:
+    project_ids = filter.project_ids
+    return (
+        filter.origin,
+        filter.project_id,
+        None if project_ids is None else tuple(sorted(project_ids)),
+        filter.personal_owner_id,
+        filter.workflow_id,
+        filter.from_.isoformat() if filter.from_ is not None else "",
+        filter.to.isoformat() if filter.to is not None else "",
+        filter.scope,
+        bool(filter.include_dashboard),
+        filter.user_id,
+        filter.issue_source,
+        bool(filter.requirements_only),
+        filter.grain,
+        filter.time_zone,
+        bool(filter.include_evolution_replays),
+    )
+
+
+def _analytics_cache_get(handler: Any, key: tuple[Any, ...]) -> Any | None:
+    cache = getattr(handler, "_analytics_snapshot_cache", None)
+    if not cache:
+        return None
+    entry = cache.get(key)
+    if entry is None:
+        return None
+    expires_at, snapshot = entry
+    if time.monotonic() >= expires_at:
+        cache.pop(key, None)
+        return None
+    return snapshot
+
+
+def _analytics_cache_put(handler: Any, key: tuple[Any, ...], snapshot: Any) -> None:
+    cache = getattr(handler, "_analytics_snapshot_cache", None)
+    if cache is None:
+        cache = {}
+        handler._analytics_snapshot_cache = cache
+    if len(cache) >= ANALYTICS_SNAPSHOT_CACHE_MAX:
+        now = time.monotonic()
+        for stale in [k for k, v in cache.items() if v[0] <= now]:
+            cache.pop(stale, None)
+        if len(cache) >= ANALYTICS_SNAPSHOT_CACHE_MAX:
+            cache.clear()
+    cache[key] = (time.monotonic() + ANALYTICS_SNAPSHOT_CACHE_TTL, snapshot)
 HOOKS_ATTRIBUTE_KEYS = (
     "hook",
     "hookId",
@@ -793,8 +848,14 @@ class RunsHandlers(
                 if denied is not None:
                     return denied
         analytics_repo = subrepo(self, "analytics")
+        if analytics_repo is None:
+            return error_response("analytics unavailable", 503)
+        cache_key = _analytics_cache_key(filter)
+        cached = _analytics_cache_get(self, cache_key)
+        if cached is not None:
+            return gh.json_response(cached)
         try:
-            snap = await gh.await_maybe(analytics_repo.analytics(filter)) if analytics_repo is not None else None
+            snap = await gh.await_maybe(analytics_repo.analytics(filter))
         except Exception as exc:
             return error_response(str(exc), 503)
         if snap is None:
@@ -802,6 +863,7 @@ class RunsHandlers(
         data_errors = getattr(snap, "data_errors", None) or []
         if len(data_errors) > 0:
             return gh.json_response({"error": data_errors[0]}, 503)
+        _analytics_cache_put(self, cache_key, snap)
         return gh.json_response(snap)
 
     async def workflow_metrics(self, request: Request) -> Response:

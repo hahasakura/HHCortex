@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import datetime as dt
+from typing import Any
 
-from .models import Run, RunEvent, RunTiming
+from .models import Run, RunTiming
 from .run_eval import terminal_run_status
 
 RunTimingEventTypes: list[str] = [
@@ -38,13 +39,22 @@ _RUN_INTERVAL_CLOSERS = {"run.parked", "run.paused", "run.failed", "run.cancelle
 _RUN_TERMINAL_EVENTS = {"run.failed", "run.cancelled", "run.succeeded"}
 
 
+_UTC = dt.UTC
+_ZERO_OFFSET = dt.timedelta(0)
+
+
 def _utc(value: dt.datetime | None) -> dt.datetime | None:
     """Normalize to an aware UTC instant; None for missing/zero times."""
     if value is None or value.year <= 1:
         return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=dt.UTC)
-    return value.astimezone(dt.UTC)
+    zone = value.tzinfo
+    if zone is None:
+        return value.replace(tzinfo=_UTC)
+    if zone is _UTC:
+        return value
+    if value.utcoffset() == _ZERO_OFFSET:
+        return value.replace(tzinfo=_UTC)
+    return value.astimezone(_UTC)
 
 
 class RunExecutionInterval:
@@ -77,20 +87,21 @@ def _timedelta_ms(delta: dt.timedelta) -> int:
     return int(delta // dt.timedelta(milliseconds=1))
 
 
-def compute_run_timing(run: Run, events: list[RunEvent] | None, now: dt.datetime) -> RunTiming:
+def compute_run_timing(run: Run, events: Any, now: dt.datetime) -> RunTiming:
+    """Compute run timing from RunEvent objects or ``(timestamp, node_id, type)`` rows."""
     timing, _, _ = _compute_run_timing(run, events or [], now)
     return timing
 
 
 def run_execution_intervals(
-    run: Run, events: list[RunEvent] | None, now: dt.datetime
+    run: Run, events: Any, now: dt.datetime
 ) -> tuple[list[RunExecutionInterval], bool]:
     _, intervals, known = _compute_run_timing(run, events or [], now)
     return intervals, known
 
 
 def _compute_run_timing(
-    run: Run, events: list[RunEvent], now: dt.datetime
+    run: Run, events: Any, now: dt.datetime
 ) -> tuple[RunTiming, list[RunExecutionInterval], bool]:
     now_utc = _utc(now)
     assert now_utc is not None
@@ -100,31 +111,35 @@ def _compute_run_timing(
     terminal_at: dt.datetime | None = None
     started = False
 
-    def close_node(node_id: str, at: dt.datetime) -> None:
-        start = open_nodes.pop(node_id, None)
-        if start is not None:
-            intervals.append(_TimingInterval(start, at))
-
-    timed: list[tuple[dt.datetime, RunEvent]] = []
+    timed: list[tuple[dt.datetime, str, str]] = []
     for ev in events:
-        at = _utc(ev.timestamp)
+        if type(ev) is tuple:
+            raw_at, node_id, event_type = ev
+        else:
+            raw_at, node_id, event_type = ev.timestamp, ev.node_id, ev.type
+        at = _utc(raw_at)
         if at is not None:
-            timed.append((at, ev))
+            timed.append((at, event_type, node_id))
     timed.sort(key=lambda item: item[0])
-    for at, ev in timed:
+    for at, event_type, node_id in timed:
         last_event = at
-        if ev.type == "node.started" and ev.node_id != "":
+        if event_type == "node.started" and node_id != "":
             started = True
-            close_node(ev.node_id, at)
-            open_nodes[ev.node_id] = at
-        elif ev.type in _NODE_INTERVAL_CLOSERS and ev.node_id != "":
-            close_node(ev.node_id, at)
-        elif ev.type in _RUN_INTERVAL_CLOSERS:
-            for node_id in list(open_nodes):
-                close_node(node_id, at)
-        if ev.type in _RUN_TERMINAL_EVENTS:
+            start = open_nodes.pop(node_id, None)
+            if start is not None:
+                intervals.append(_TimingInterval(start, at))
+            open_nodes[node_id] = at
+        elif event_type in _NODE_INTERVAL_CLOSERS and node_id != "":
+            start = open_nodes.pop(node_id, None)
+            if start is not None:
+                intervals.append(_TimingInterval(start, at))
+        elif event_type in _RUN_INTERVAL_CLOSERS:
+            for open_id in list(open_nodes):
+                start = open_nodes.pop(open_id)
+                intervals.append(_TimingInterval(start, at))
+        if event_type in _RUN_TERMINAL_EVENTS:
             terminal_at = at
-        elif ev.type == "node.started":
+        elif event_type == "node.started":
             terminal_at = None
 
     out = RunTiming(as_of=now)

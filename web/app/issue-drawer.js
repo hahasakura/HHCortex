@@ -231,7 +231,14 @@ function renderIssueDetailTab(){
     openIssue(issue);
     rememberIssueEditReturn(issue.id,scrollTop);
   });
-  host.querySelectorAll('[data-dispatch-issue]').forEach(b=>b.onclick=()=>triggerIssue(b.dataset.dispatchIssue,b.dataset.workflow));
+  host.querySelectorAll('[data-dispatch-issue]').forEach(b=>{
+    b.onclick=()=>triggerIssue(b.dataset.dispatchIssue,b.dataset.workflow);
+    if(b.dataset.dispatchPrefetch)return;
+    b.dataset.dispatchPrefetch='1';
+    const prefetch=()=>prefetchIssueDispatchPreflight(b.dataset.dispatchIssue,b.dataset.workflow||'');
+    b.addEventListener('pointerenter',prefetch);
+    b.addEventListener('focus',prefetch);
+  });
   host.querySelectorAll('[data-breakdown-issue]').forEach(b=>b.onclick=()=>openIssueDetail(b.dataset.breakdownIssue,'overview'));
   host.querySelectorAll('[data-retrigger-issue]').forEach(b=>b.onclick=()=>retriggerIssue(b.dataset.retriggerIssue,b.dataset.workflow));
   host.querySelectorAll('[data-chat-issue]').forEach(b=>b.onclick=()=>openIssueInChatById(b.dataset.chatIssue));

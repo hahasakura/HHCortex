@@ -463,17 +463,25 @@ class RunsRepo(
     async def run_summaries_for(
         self, filter: models.AnalyticsFilter, issue_id: str
     ) -> list[models.Run] | None:
-        runs, _, _ = await self._run_summaries_for(filter, issue_id)
+        runs, _, _ = await self._run_summaries_for(
+            filter, issue_id, with_events=False
+        )
         return runs
 
     async def run_summaries_with_events_for(
         self, filter: models.AnalyticsFilter, issue_id: str
     ) -> tuple[list[models.Run] | None, dict[str, list[models.RunEvent]] | None]:
-        runs, events, _ = await self._run_summaries_for(filter, issue_id)
+        runs, events, _ = await self._run_summaries_for(
+            filter, issue_id, with_events=True
+        )
         return runs, events
 
     async def _run_summaries_for(
-        self, filter: models.AnalyticsFilter, issue_id: str
+        self,
+        filter: models.AnalyticsFilter,
+        issue_id: str,
+        *,
+        with_events: bool = True,
     ) -> tuple[list[models.Run] | None, dict[str, list[models.RunEvent]] | None, None]:
         if (
             filter.project_ids is not None
@@ -592,7 +600,14 @@ class RunsRepo(
 
             nodes = await self._run_node_summaries(conn, ids)
             artifact_counts = await self._artifact_counts(conn, ids)
-            timing_events = await self._run_timing_events(conn, ids)
+            timing_events: dict[str, list[models.RunEvent]] | None = None
+            timing_rows: dict[str, list[tuple[dt.datetime, str, str]]] = {}
+            if with_events:
+                timing_events = await self._run_timing_events(conn, ids)
+            else:
+                # Timing only reads timestamp/node/type; skip building the
+                # full RunEvent objects unless a caller asked for them.
+                timing_rows = await self._run_timing_rows(conn, ids)
             await self._attach_waiting_approvers(conn, nodes)
 
         now = utc_now()
@@ -601,8 +616,12 @@ class RunsRepo(
             merged = nodes.get(run.id) or {}
             run.nodes = dict(merged)
             run.artifact_count = artifact_counts.get(run.id, 0)
+            if with_events and timing_events is not None:
+                events = timing_events.get(run.id)
+            else:
+                events = timing_rows.get(run.id)
             run.timing = run_timing.compute_run_timing(
-                run, timing_events.get(run.id), now
+                run, events, now
             )
             out.append(run)
         out.sort(
@@ -1285,14 +1304,16 @@ class RunsRepo(
                 counts[str(row[0])] = int(row[1] or 0)
         return counts
 
-    async def _run_timing_events(
+    async def _run_timing_rows(
         self, conn: Any, ids: list[str]
-    ) -> dict[str, list[models.RunEvent]]:
-        out: dict[str, list[models.RunEvent]] = {}
+    ) -> dict[str, list[tuple[dt.datetime, str, str]]]:
+        """Timing-only event rows as ``(ts, node_id, type)`` tuples."""
+        out: dict[str, list[tuple[dt.datetime, str, str]]] = {}
+        type_count = len(constants.RunTimingEventTypes)
+        names = ", ".join(f":type{i}" for i in range(type_count))
         for start in range(0, len(ids), BATCH_SIZE):
             batch = ids[start : start + BATCH_SIZE]
             params = _batch_params("t", batch)
-            names = ", ".join(f":type{i}" for i in range(len(constants.RunTimingEventTypes)))
             for index, value in enumerate(constants.RunTimingEventTypes):
                 params[f"type{index}"] = value
             rows = (
@@ -1306,18 +1327,31 @@ class RunsRepo(
                 )
             ).all()
             for row in rows:
-                ts = as_datetime(row[3])
+                ts = row[3]
+                if not isinstance(ts, dt.datetime):
+                    ts = as_datetime(ts)
                 if ts is None:
                     continue
-                run_id = str(row[0])
-                out.setdefault(run_id, []).append(
-                    models.RunEvent(
-                        run_id=run_id,
-                        node_id=str(row[1] or ""),
-                        type=str(row[2] or ""),
-                        timestamp=ts,
-                    )
+                out.setdefault(str(row[0]), []).append(
+                    (ts, str(row[1] or ""), str(row[2] or ""))
                 )
+        return out
+
+    async def _run_timing_events(
+        self, conn: Any, ids: list[str]
+    ) -> dict[str, list[models.RunEvent]]:
+        out: dict[str, list[models.RunEvent]] = {}
+        rows_by_run = await self._run_timing_rows(conn, ids)
+        for run_id, rows in rows_by_run.items():
+            out[run_id] = [
+                models.RunEvent(
+                    run_id=run_id,
+                    node_id=node_id,
+                    type=event_type,
+                    timestamp=ts,
+                )
+                for ts, node_id, event_type in rows
+            ]
         return out
 
     # --- filtering ----------------------------------------------------------

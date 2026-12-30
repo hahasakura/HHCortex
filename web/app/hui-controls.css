@@ -218,6 +218,10 @@ input[type="checkbox"]:is([role="switch"], .hui-switch):not(.pa-switch-wrap > in
 /* ---------- Confirm / prompt / alert dialog (#confirmModal) ---------- */
 #confirmModal.modal { background: var(--hui-scrim); backdrop-filter: none; }
 #confirmModal.modal.open { animation: huiScrimIn .18s var(--hui-ease-flow); }
+/* Dialogs with a run-preflight section grow when the check answers; keep the
+ * card anchored to the top so existing content does not jump upward. */
+#confirmModal.modal:has([data-workflow-readiness]) { place-items: start center; box-sizing: border-box; padding: clamp(24px, 9vh, 96px) 16px 24px; }
+#confirmModal.modal:has([data-workflow-readiness]) .confirm-modal-card { max-height: calc(100vh - clamp(24px, 9vh, 96px) - 48px); }
 #confirmModal .confirm-modal-card {
   box-sizing: border-box;
   width: min(440px, calc(100vw - 32px));

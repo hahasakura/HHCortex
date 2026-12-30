@@ -189,6 +189,7 @@ agentflow -role all -addr :8080
 `-role` 可取 `api`、`worker`、`all`（默认 `all`，即 API 与调度 Worker 同进程）。启动后访问：
 
 - Web 工作台：`http://127.0.0.1:8080/`
+- 产品官网：`http://127.0.0.1:8080/site/`，也可[独立预览和发布](web/site/README.md)
 - 原生聊天：`http://127.0.0.1:8080/chatbot/`
 - 健康检查：`GET /api/health`、`GET /api/health?ready=1`
 

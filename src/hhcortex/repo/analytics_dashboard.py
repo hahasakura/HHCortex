@@ -249,15 +249,19 @@ class DashboardQueries:
         return out
 
     async def mr_merge_analytics(
-        self, filter: models.AnalyticsFilter, issues: dict[str, models.Issue]
+        self,
+        filter: models.AnalyticsFilter,
+        issues: dict[str, models.Issue],
+        runs: list[models.Run] | None = None,
     ) -> tuple[list[models.AnalyticsMRMerge], int]:
         items: list[models.AnalyticsMRMerge] = []
         if filter.project_ids is not None and len(filter.project_ids) == 0:
             return items, 0
         matching_runs: set[str] = set()
         if filter.workflow_id != "" or filter.user_id != "":
-            run_filter = dataclasses.replace(filter, from_=None, to=None)
-            runs = await self.runs.run_summaries_for(run_filter, "")
+            if runs is None:
+                run_filter = dataclasses.replace(filter, from_=None, to=None)
+                runs = await self.runs.run_summaries_for(run_filter, "") or []
             for run in runs:
                 issue_id = run.execution_context.issue_id
                 issue = issues.get(issue_id)
@@ -397,9 +401,13 @@ class DashboardQueries:
         filter: models.AnalyticsFilter,
         issues: dict[str, models.Issue],
         visit: Callable[[Any, bool], None],
+        all_time_runs: list[models.Run] | None = None,
+        all_time_merges: list[models.AnalyticsMRMerge] | None = None,
     ) -> None:
         all_time = dataclasses.replace(filter, from_=None, to=None)
-        mrs, _ = await self.mr_merge_analytics(all_time, issues)
+        mrs = all_time_merges
+        if mrs is None:
+            mrs, _ = await self.mr_merge_analytics(all_time, issues, all_time_runs)
         repositories = {}
         for repository in await self.catalog.repositories():
             repositories[(repository.gongfeng_project_id or "").strip().lower()] = repository
@@ -498,6 +506,9 @@ class DashboardQueries:
         workflows: dict[str, models.WorkflowDefinition],
         signals: dict[str, RunSignals],
         out: models.AnalyticsSnapshot,
+        *,
+        all_time_runs: list[models.Run] | None = None,
+        all_time_merges: list[models.AnalyticsMRMerge] | None = None,
     ) -> None:
         d = out.dashboard
         if d is None:
@@ -659,7 +670,13 @@ class DashboardQueries:
                 d.vibe_delivered_issues += 1
                 item.vibe_delivered += 1
 
-        await self.analytics_dashboard_deliveries(filter, issues, visit_delivery)
+        await self.analytics_dashboard_deliveries(
+            filter,
+            issues,
+            visit_delivery,
+            all_time_runs=all_time_runs,
+            all_time_merges=all_time_merges,
+        )
         d.trend = sorted(points.values(), key=lambda item: item.date)
         d.human_trend = sorted(
             human.values(), key=lambda item: (item.date, item.node)

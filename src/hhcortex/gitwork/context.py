@@ -5,6 +5,7 @@ Carries tokens, credentials and executors as a tiny immutable value carrier. Fun
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 
@@ -108,7 +109,15 @@ class _ForeignContext(Context):
             return getattr(self._source, str(key), default)
 
     def with_value(self, key: Any, value: Any) -> Context:
-        values = dict(getattr(self._source, "values", {})) if hasattr(self._source, "values") else {}
+        source = self._source
+        if isinstance(source, Mapping):
+            # Copy the mapping's entries, not its ``values`` method: ASGI
+            # Request objects and other Mapping subclasses expose a callable
+            # ``values`` attribute.
+            values: dict[Any, Any] = dict(source)
+        else:
+            source_values = getattr(source, "values", None)
+            values = dict(source_values) if isinstance(source_values, dict) else {}
         values[key] = value
         return Context(values, self._base)
 

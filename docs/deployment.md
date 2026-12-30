@@ -1,8 +1,97 @@
 # Deployment
 
+[简体中文](deployment.zh-CN.md)
+
+Use [native Python](#native-development) for local development or [Kubernetes](#kubernetes) to deploy this checkout. [Docker Compose](#container-installation) runs the upstream Go release on port 8090. Its root Dockerfile expects Go sources absent from this checkout. Use [the Python Dockerfile](../deploy/k8s/Dockerfile) for local changes.
+
 ## Native development
 
-`bash scripts/dev.sh` explicitly configures local secrets, starts only this checkout's MySQL service, builds the platform, provisions the `admin` account, installs the missing observability generated columns through an explicit script, applies `migrations/seed/*.sql`, and starts the server on port 8090. Existing catalog definitions are preserved by `INSERT IGNORE`. Keep `.env`, `.local/` and database volumes outside version control.
+Run the Bash examples from the repository root with Python 3.12+, MySQL 8.x and its client, and OpenSSL. The optional chat frontend build needs Node.js 22+ and npm.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[mysql]'
+# Optional chat UI
+bash scripts/build-chatbot.sh
+```
+
+### Configure the service
+
+Create the database and user first. Replace the DSN below. Generate secrets once per new installation and save them securely for every restart and replica. For a restore, reuse the original keys. Keep secrets and data outside Git.
+
+```bash
+export AGENTFLOW_MYSQL_DSN='hhcortex:REPLACE_ME@tcp(127.0.0.1:3306)/hhcortex'
+export AGENTFLOW_SESSION_SECRET="$(openssl rand -hex 32)"
+export AGENTFLOW_CREDENTIAL_KEYS="k$(date +%Y%m):$(openssl rand -base64 32)"
+export AGENTFLOW_PROJECT_CREDENTIAL_KEY="$(openssl rand -base64 32)"
+export AGENTFLOW_AUTH_REQUIRED=true AGENTFLOW_ALLOW_SIGNUP=false
+export HHCORTEX_STATIC_ROOT="$PWD/web" HHCORTEX_DATA_DIR="$HOME/hhcortex-data"
+mkdir -p "$HHCORTEX_DATA_DIR"
+```
+
+### Initialize MySQL
+
+**Python applies incremental DDL only.** For an empty database, generate the 0.4.5 baseline with upstream AutoMigrate as in the [bootstrap pod](../deploy/k8s/40-schema-bootstrap-pod.yaml), or restore a compatible backup. For a fresh baseline, run the following against the same database as the DSN. For upgrades or restores, back up first and apply only missing changes after checking each SQL header.
+
+```bash
+cat migrations/001_run_obs_generated_columns.sql \
+    migrations/seed/001_public_catalog.sql \
+    migrations/seed/002_welcome_project.sql \
+    migrations/033_generic_sop_mr_node.sql \
+    migrations/038_generic_sop_host_credentials.sql \
+    migrations/043_loop_terminology.sql \
+    migrations/044_product_delivery_review_rework.sql \
+    migrations/054_assistant_activity_chunks.sql \
+    migrations/055_assistant_skills_memory.sql \
+    migrations/056_issue_attachments.sql \
+    migrations/056_notification_delivery_mentions.sql \
+  | mysql --default-character-set=utf8mb4 -h 127.0.0.1 -P 3306 -u hhcortex -p hhcortex
+```
+
+### Start and verify
+
+In the same shell, provision the administrator and start both API and worker. Run the health checks in a second terminal.
+
+```bash
+read -rs -p 'Admin password: ' pw; echo
+printf '%s' "$pw" | hhcortex-account -user admin -admin
+unset pw
+agentflow -role all -addr 127.0.0.1:8080
+```
+
+
+
+```bash
+curl -fsS http://127.0.0.1:8080/api/health
+curl -fsS 'http://127.0.0.1:8080/api/health?ready=1'
+```
+
+Sign in at <http://127.0.0.1:8080>. If readiness fails, check the service logs, DSN and baseline tables. Stop with Ctrl-C.
+
+## Kubernetes
+
+Build from the repository root and push to a registry accessible to the cluster. Replace the example image reference in both commands and the StatefulSet.
+
+```bash
+image=registry.example.com/team/hhcortex:my-build
+docker build -f deploy/k8s/Dockerfile -t "$image" .
+docker push "$image"
+```
+
+Follow the [cluster runbook](../deploy/k8s/README.md). Adapt node names, storage paths, registry and service ports first. Create the namespace, Secrets and persistent storage, bring up MySQL, complete database initialization, then deploy the platform. Review [runtime RBAC](../deploy/k8s/50-runtime-rbac.yaml) for Kubernetes sandboxes.
+
+```bash
+kubectl -n hhcortex rollout status statefulset/hhcortex --timeout=180s
+kubectl -n hhcortex get pods
+kubectl -n hhcortex logs hhcortex-0 --tail=100
+```
+
+Check both health endpoints at the deployed address. After changing Secrets, restart the StatefulSet and verify readiness again.
+
+## Upstream deployment reference
+
+The remaining sections describe upstream release tooling and image contents. Check availability against the deployed version. The Python image installs Codex. Verify other CLIs separately on the machine executing the task.
 
 For a native installation, use Node.js 22+ on the API host and install the CLI you plan to use. Example with Codex:
 
@@ -29,10 +118,6 @@ The updater keeps observations of Cursor and Antigravity releases across daily c
 
 A conversation workspace on a custom Dockerfile without Node.js, npm or Python 3 uses the platform's own copies. On first use the platform copies its Node.js, npm and a relocatable Python into `$HHCORTEX_DATA_DIR/cli/toolchain/<build>/`, plus each bundled CLI (CodeBuddy, Codex, DeepSeek Harness) the first time a sandbox needs it, and mounts the directory read-only at the end of the sandbox `PATH`. Tools the image ships take precedence. Only glibc images of the platform's architecture use it; Alpine (musl) images need their own Node.js, npm and Python 3. A new platform build creates a new directory and leaves the previous ones in place: after an upgrade, delete the other `cli/toolchain/<build>/` directories (about 200 MB each plus the CLIs copied into them).
 
-Stop the foreground service with Ctrl-C. Start it again with the same command. MySQL data stays in its Compose volume. `docker compose stop mysql` stops the database without deleting it.
-
-Use `AGENTFLOW_MYSQL_DSN` for your own MySQL deployment. A fresh account command or server connection creates missing schema objects. Apply existing-installation data migrations individually after reviewing their prerequisites; do not blindly replay all historical migrations against a new database.
-
 ## Choosing an executor
 
 - The model pickers for requirement clarification, Bot replies, LOOP notification reports, run evaluation, and scheduled AI tasks accept models from the supported CLIs. API clients can send `codex:<model>`, `claude-code:<model>` or another CLI-prefixed model ID. Legacy bare model IDs remain CodeBuddy IDs. An omitted model or bare `default` uses the execution account's personal default when available. The existing CodeBuddy default takes precedence in the fallback order. A concrete model is passed unchanged to its CLI.
@@ -49,6 +134,8 @@ Use `AGENTFLOW_MYSQL_DSN` for your own MySQL deployment. A fresh account command
 
 ## Container installation
 
+These instructions run the upstream release. For the Python service, follow [Native development](#native-development) or [Kubernetes](#kubernetes).
+
 For a single-machine evaluation, start with 2 vCPUs, 4 GiB RAM and 20 GiB of free disk for the platform, database and a small checkout. Start with 4 vCPUs and 8 GiB RAM if the same host will run Docker sandboxes and Chromium. These are planning estimates. Size production hosts based on simultaneous executions, checkout size and artifact retention, and attach more execution machines as needed. The Compose installer supports Linux x86_64 and arm64 and Docker Desktop on macOS.
 
 ```bash
@@ -59,7 +146,7 @@ For a single-machine evaluation, start with 2 vCPUs, 4 GiB RAM and 20 GiB of fre
 ./start.sh pull                   # refresh images; times ghcr.io against ghcr.nju.edu.cn
 MIRROR=ghcr.io ./start.sh         # install from ghcr.io without the speed test
 MIRROR=ghcr.nju.edu.cn ./start.sh # force that host instead of the speed test
-./start.sh dev                    # build this checkout instead (compose.dev.yaml)
+./start.sh dev                    # upstream Go checkout only (compose.dev.yaml)
 ./start.sh release                # switch a source build back to the published image
 ```
 
@@ -92,7 +179,7 @@ MIRROR=ghcr.io ./start.sh pull
 MIRROR=ghcr.nju.edu.cn ./start.sh pull
 ```
 
-`./start.sh dev` (or `HHCORTEX_BUILD_FROM_SOURCE=1 bash scripts/install.sh`) builds this checkout as `hhcortex-platform:local` from `compose.dev.yaml`. It saves `COMPOSE_FILE=compose.yaml:compose.dev.yaml` in `.env`, so later runs and plain `docker compose` commands keep using the source build until `./start.sh release`. Source builds reuse npm, Go module and Go compiler caches.
+`./start.sh dev` (or `HHCORTEX_BUILD_FROM_SOURCE=1 bash scripts/install.sh`) requires a full upstream Go checkout and builds it as `hhcortex-platform:local` from `compose.dev.yaml`. It saves `COMPOSE_FILE=compose.yaml:compose.dev.yaml` in `.env`, so later runs and plain `docker compose` commands keep using the source build until `./start.sh release`. Source builds reuse npm, Go module and Go compiler caches.
 
 ### Offline installation and private registries
 
@@ -299,7 +386,7 @@ Without a browser, export the `.env` values for a native installation and run th
 ```bash
 set -a; source .env; set +a
 read -r -s -p 'Password: ' account_password; echo
-printf '%s\n' "$account_password" | go run ./cmd/hhcortex-account -user alice
+printf '%s\n' "$account_password" | hhcortex-account -user alice
 unset account_password
 ```
 
@@ -361,8 +448,7 @@ For an external MySQL deployment, review that migration and check column existen
 | Optional backfills and rewrites of existing rows | `016_public_optional_repositories.sql`, `021_assistant_session_sources.sql` | Run them if the installation needs the converted rows |
 
 Compose runs `migrations/042_run_artifacts_content_mediumtext.sql` before the
-platform starts, including during `./start.sh pull`. The native development
-script runs the same migration against its Compose database. It widens an existing
+platform starts, including during `./start.sh pull`. It widens an existing
 `run_artifacts.content` column from `TEXT` to `MEDIUMTEXT` for inline artifacts
 and preserves existing data, character set, collation and nullability. Larger
 files use separate chunk tables added at platform startup.

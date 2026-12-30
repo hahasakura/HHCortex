@@ -1271,6 +1271,7 @@ async function dispatchIssueById(issueId,rerun=false,workflowId='',{failedBefore
     return null;
   }
   issueDispatchInFlight.add(issueId);
+  setIssueTriggerBusy(issueId,true);
   const uploads=issueAttachmentUploadState(issueId);
   if(uploads.pending.size||uploads.failed!==failedBefore){
     let dismissUploading=null;
@@ -1278,7 +1279,7 @@ async function dispatchIssueById(issueId,rerun=false,workflowId='',{failedBefore
       dismissUploading??=toast(lfT('正在等待附件上传完成…','Waiting for attachment uploads to finish…'),'info',0);
     }));
     dismissUploading?.();
-    if(!uploaded){issueDispatchInFlight.delete(issueId);return null}
+    if(!uploaded){issueDispatchInFlight.delete(issueId);setIssueTriggerBusy(issueId,false);return null}
   }
   const sandboxStatus=sopSandboxPendingText(workflowId||issue?.workflowId||defaultSOPForIssue(issue));
   const dismiss=sandboxStatus?toast(sandboxStatus,'info',0):null;
@@ -1318,8 +1319,32 @@ async function dispatchIssueById(issueId,rerun=false,workflowId='',{failedBefore
     return null;
   }finally{
     dismiss?.();
+    setIssueTriggerBusy(issueId,false);
     issueDispatchInFlight.delete(issueId);
   }
+}
+// While a dispatch request is in flight the confirm dialog is already gone, so
+// the row/drawer button itself has to show that something is happening.
+function setIssueTriggerBusy(issueId,busy){
+  document.querySelectorAll('[data-trigger-issue],[data-retrigger-issue],[data-dispatch-issue]').forEach(button=>{
+    const target=button.dataset.triggerIssue||button.dataset.retriggerIssue||button.dataset.dispatchIssue;
+    if(target!==issueId)return;
+    if(busy){
+      if(button.dataset.busyLabel===undefined){
+        button.dataset.busyLabel=button.textContent;
+        button.dataset.busyDisabled=button.disabled?'1':'0';
+      }
+      button.disabled=true;
+      button.setAttribute('aria-busy','true');
+      button.textContent=lfT('启动中…','Starting…');
+    }else if(button.dataset.busyLabel!==undefined){
+      button.textContent=button.dataset.busyLabel;
+      button.disabled=button.dataset.busyDisabled==='1';
+      button.removeAttribute('aria-busy');
+      delete button.dataset.busyLabel;
+      delete button.dataset.busyDisabled;
+    }
+  });
 }
 function defaultSOPForIssue(issue){
   if(issueWithoutSOP(issue))return '';
@@ -1345,7 +1370,14 @@ function defaultSOPForIssue(issue){
   if(projectSOP&&knownSOP(projectSOP))return projectSOP;
   return inRunnable('requirement-development-production')?'requirement-development-production':(runnable[0]?.id||'requirement-development-production');
 }
-function bindIssueTriggers(root=document){root.querySelectorAll('[data-trigger-issue]').forEach(button=>{button.onclick=e=>{e.stopPropagation();e.preventDefault();triggerIssue(button.dataset.triggerIssue)}})}
+function bindIssueTriggers(root=document){root.querySelectorAll('[data-trigger-issue]').forEach(button=>{
+  button.onclick=e=>{e.stopPropagation();e.preventDefault();triggerIssue(button.dataset.triggerIssue)};
+  if(button.dataset.dispatchPrefetch)return;
+  button.dataset.dispatchPrefetch='1';
+  const prefetch=()=>prefetchIssueDispatchPreflight(button.dataset.triggerIssue);
+  button.addEventListener('pointerenter',prefetch);
+  button.addEventListener('focus',prefetch);
+})}
 async function resumeRun(runId,fromEl){
   if(!runId)return toast('没有可继续的运行');
   const issue=(state.data.issues||[]).find(i=>i.id===issueIdForRun(runId));
@@ -1386,7 +1418,36 @@ async function triggerIssue(issueId,workflowId){
   }catch(err){toast(err.message)}
 }
 const issueDispatchPreflights=new Set();
+// Opening the confirm dialog used to wait a full round trip for the preflight
+// check before "确认启动" could be clicked, which made the row button feel
+// stuck. Hover/focus warms the same request and the dialog reuses a fresh
+// answer; the actual dispatch endpoint still validates the run.
+const issueDispatchPreflightCache=new Map();
+const ISSUE_DISPATCH_PREFLIGHT_TTL=15000;
+function issueDispatchPreflightKey(issueId,workflowId,rerun,reopen){return [issueId,workflowId,rerun?'1':'0',reopen?'1':'0'].join('\u0000')}
+function issueDispatchPreflight(issueId,workflowId,{rerun=false,reopen=false}={}){
+  const key=issueDispatchPreflightKey(issueId,workflowId,rerun,reopen);
+  const cached=issueDispatchPreflightCache.get(key);
+  if(cached&&Date.now()-cached.at<ISSUE_DISPATCH_PREFLIGHT_TTL)return cached.promise;
+  const promise=api(`/api/issues/${encodeURIComponent(issueId)}/dispatch-preflight`,{method:'POST',silent:true,body:JSON.stringify({workflowId,rerun,reopen})})
+    .then(result=>({...result,issueDispatch:true}))
+    .catch(error=>{if(issueDispatchPreflightCache.get(key)?.promise===promise)issueDispatchPreflightCache.delete(key);throw error});
+  if(issueDispatchPreflightCache.size>=60)issueDispatchPreflightCache.clear();
+  issueDispatchPreflightCache.set(key,{at:Date.now(),promise});
+  return promise;
+}
+function prefetchIssueDispatchPreflight(issueId,workflowId=''){
+  const issue=(state.data?.issues||[]).find(i=>i.id===issueId);
+  if(!issue||issueExecutionBlocked(issue)||clarificationNeedsConfirm(issue))return;
+  const explicitWorkflow=String(workflowId||'').trim();
+  if(issueWithoutSOP(issue)&&!explicitWorkflow)return;
+  const targetWorkflow=explicitWorkflow||issue.workflowId||defaultSOPForIssue(issue);
+  if(!targetWorkflow)return;
+  const rerun=(state.data?.tasks||[]).some(task=>task.issueId===issue.id&&task.workflowId===targetWorkflow);
+  issueDispatchPreflight(issue.id,targetWorkflow,{rerun,reopen:false}).catch(()=>{});
+}
 async function confirmIssueDispatch(issue,{workflowId,rerun=false,reopen=false,message=''}){
+  workflowId=String(workflowId||'').trim()||issue.workflowId||defaultSOPForIssue(issue);
   if(issueDispatchPreflights.has(issue.id)||issueDispatchInFlight.has(issue.id))return false;
   issueDispatchPreflights.add(issue.id);
   try{
@@ -1405,20 +1466,19 @@ async function confirmIssueDispatch(issue,{workflowId,rerun=false,reopen=false,m
       host.setAttribute('data-workflow-readiness','');
       host.setAttribute('aria-live','polite');
       modal.querySelector('.confirm-modal-footer').before(host);
+      let ready=false;
       renderWorkflowStartPreflight(host,workflow,{
         showSteps:true,
+        optimistic:true,
         projectId:issue.projectId,
-        loadCheck:async()=>{
-          const result=await api(`/api/issues/${encodeURIComponent(issue.id)}/dispatch-preflight`,{method:'POST',silent:true,body:JSON.stringify({workflowId,rerun,reopen})});
-          return {...result,issueDispatch:true};
-        },
-        onResult:ready=>{start.disabled=!ready}
+        loadCheck:()=>issueDispatchPreflight(issue.id,workflowId,{rerun,reopen}),
+        onResult:result=>{ready=!!result;start.disabled=!ready}
       });
       return {focus:cancel,value:confirmed=>{
-        const ready=!start.disabled;
+        const accepted=confirmed&&ready;
         host.remove();
         start.disabled=false;
-        return confirmed&&ready;
+        return accepted;
       }};
     });
   }finally{issueDispatchPreflights.delete(issue.id)}

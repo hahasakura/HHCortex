@@ -68,6 +68,7 @@
 
   // The demo uses a local, deterministic run. Inspecting a node never advances it.
   const workspace = select('#workflow');
+  const inspector = workspace.querySelector('.inspector');
   const nodes = [...workspace.querySelectorAll('[data-node]')];
   const views = [...workspace.querySelectorAll('[data-tab]')];
   const expand = select('#expand');
@@ -80,15 +81,16 @@
   let revised = false;
   let scope = '全部筛选结果';
 
-  function showView(key) {
+  function showView(key, reveal = true) {
     for (const view of views) {
       const active = view.dataset.tab === key;
       view.setAttribute('aria-pressed', String(active));
       document.getElementById(view.dataset.tab).hidden = !active;
     }
+    if (reveal) inspector.scrollIntoView({ block: 'nearest' });
   }
 
-  function inspect(index) {
+  function inspect(index, reveal = true) {
     selected = index;
     const pending = selected > current;
     const done = selected < current || current === 5;
@@ -131,7 +133,7 @@
     if (revised) lines.push('+     if not rows:', '+         return empty_result_notice()');
     lines.push('+     return to_csv(rows, fields=["id", "amount", "status"])');
     select('#diff code').textContent = current ? lines.join('\n') : '需求确认后会在这里展示代码变更。';
-    showView('detail');
+    showView('detail', reveal);
   }
 
   function restart() {
@@ -157,7 +159,8 @@
     inspect(current);
     advance.focus({ preventScroll: true });
   });
-  inspect(current);
+  // Initial rendering must not scroll past the introduction.
+  inspect(current, false);
 
   function expandWorkspace(open) {
     const holder = workspace.parentElement;

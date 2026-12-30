@@ -137,7 +137,7 @@ h1 { font-size: clamp(44px, 4.65vw, 79px); line-height: 1.16; letter-spacing: -.
 
 /* Interactive LOOP workspace */
 .showcase { padding: clamp(54px, 7.7vh, 90px) 0 0; position: relative; isolation: isolate }
-.showcase::before { content: ""; position: absolute; inset: -12% 0 0; z-index: -1; background: radial-gradient(ellipse 68% 54% at 45% 60%, var(--wash), transparent 92%) }
+.showcase::before { content: ""; position: absolute; inset: -12% 0 0; z-index: -1; pointer-events: none; background: radial-gradient(ellipse 68% 54% at 45% 60%, var(--wash), transparent 92%) }
 .wires { width: 100%; height: 120%; position: absolute; top: -11%; stroke: var(--accent); stroke-width: 1; fill: none; opacity: .22; z-index: -1; pointer-events: none; transform: translateY(calc(var(--progress, 0) * 40px)); mask-image: linear-gradient(0deg, transparent, black 40%, black 70%, transparent) }
 .workspace {
   width: min(81%, 1120px);
@@ -208,7 +208,8 @@ h1 { font-size: clamp(44px, 4.65vw, 79px); line-height: 1.16; letter-spacing: -.
   background: #19a57a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 8 3 3 5-6' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/cover;
 }
 .flow [data-state="active"] .symbol::after { background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 5v6m4-6v6' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' /%3E%3C/svg%3E") center/cover }
-.inspector { padding: 0 28px }
+.inspector { padding: 0 28px; scroll-margin-block: var(--nav-h) 12px }
+.expanded .inspector { scroll-margin-block: 0 }
 .panel-tabs { gap: 26px }
 .panel-tabs button { height: 55px; color: var(--secondary); border-bottom: 2px solid transparent }
 .panel-tabs button:hover { color: var(--ink) }

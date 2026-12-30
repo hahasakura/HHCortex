@@ -261,23 +261,23 @@
           <button type="button" aria-pressed="false" aria-controls="k8s">Kubernetes</button>
         </div>
         <div class="instructions" id="compose">
-          <p>在装有 Git、Bash 和 Docker Compose 的环境中运行。脚本默认使用上游 0.4.5 发布镜像，启动后访问本机 8090 端口。</p>
+          <p>准备 Git、Bash、Docker、Compose、Python 3 和 curl。脚本默认运行上游 0.4.5 发布镜像，启动后访问本机 8090 端口。</p>
           <pre><code>git clone https://github.com/hahasakura/HHCortex.git
 cd HHCortex
 ./start.sh</code></pre>
-          <a class="text-link" href="https://github.com/hahasakura/HHCortex/blob/main/docs/deployment.md" target="_blank" rel="noopener">查看部署文档 <svg class="icon external" aria-hidden="true"><use href="#i-external"/></svg></a>
+          <a class="text-link" href="https://github.com/hahasakura/HHCortex/blob/main/docs/deployment.zh-CN.md#docker-compose" target="_blank" rel="noopener">查看中文部署文档 <svg class="icon external" aria-hidden="true"><use href="#i-external"/></svg></a>
         </div>
         <div class="instructions" id="python" hidden>
           <p>在仓库根目录用 Python 3.12 或更新版本安装依赖。启动前请按文档配置环境变量、MySQL 8、0.4.5 基线表和迁移脚本。</p>
           <pre><code>python -m venv .venv
 source .venv/bin/activate
-pip install -e ".[mysql,dev]"</code></pre>
-          <a class="text-link" href="https://github.com/hahasakura/HHCortex#快速开始" target="_blank" rel="noopener">查看初始化与启动步骤 <svg class="icon external" aria-hidden="true"><use href="#i-external"/></svg></a>
+python -m pip install -e '.[mysql]'</code></pre>
+          <a class="text-link" href="https://github.com/hahasakura/HHCortex/blob/main/docs/deployment.zh-CN.md#本地运行-python" target="_blank" rel="noopener">查看中文部署文档 <svg class="icon external" aria-hidden="true"><use href="#i-external"/></svg></a>
         </div>
         <div class="instructions" id="k8s" hidden>
           <p>在仓库根目录构建 Python 平台镜像。部署前将镜像推送到团队镜像仓库，按集群环境配置存储、Secret、数据库和运行权限。</p>
           <pre><code>docker build -f deploy/k8s/Dockerfile -t hhcortex:local .</code></pre>
-          <a class="text-link" href="https://github.com/hahasakura/HHCortex/tree/main/deploy/k8s" target="_blank" rel="noopener">查看集群部署清单 <svg class="icon external" aria-hidden="true"><use href="#i-external"/></svg></a>
+          <a class="text-link" href="https://github.com/hahasakura/HHCortex/blob/main/docs/deployment.zh-CN.md#kubernetes" target="_blank" rel="noopener">查看中文部署文档 <svg class="icon external" aria-hidden="true"><use href="#i-external"/></svg></a>
         </div>
         <button type="button" class="quiet" id="copy"><svg class="icon copy" aria-hidden="true"><use href="#i-copy"/></svg><span aria-live="polite">复制命令</span></button>
       </div>

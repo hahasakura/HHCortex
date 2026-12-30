@@ -13,7 +13,7 @@ python -m http.server 4173 --bind 127.0.0.1 --directory web
 ## 内容维护
 
 - 版本与更新说明依据 [CHANGELOG](../../CHANGELOG.md)。升级版本时同步检查更新日志弹窗和部署说明。
-- 部署步骤依据 [项目 README](../../README.md)。Compose 快速安装使用上游发布镜像，Python 源码构建使用 `deploy/k8s/Dockerfile`。
+- 部署步骤依据[中文部署指南](../../docs/deployment.zh-CN.md)。Compose 快速安装使用上游发布镜像，Python 源码构建使用 `deploy/k8s/Dockerfile`。
 - 交付演示默认停在人工验收，可选择节点、查看示例变更和日志，或通过工具栏重置到需求澄清。订单、测试和合并请求均为示例。演示逻辑在 `site.js` 中，无需 Git 凭据。
 
 ## 素材与许可

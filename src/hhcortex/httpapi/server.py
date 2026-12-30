@@ -487,7 +487,7 @@ def _docker_ready_cached() -> bool:
     try:
         from hhcortex.runtime import container_command
 
-        return bool(container_command.container_ready(3.0))
+        return bool(container_command.container_ready(6.0))
     except Exception:
         return False
 
@@ -702,7 +702,7 @@ class Server:
             backend_ready = False
             try:
                 backend_ready = bool(await asyncio.wait_for(
-                    gh.await_maybe(_docker_ready_cached()), timeout=2.0
+                    gh.await_maybe(_docker_ready_cached()), timeout=8.0
                 ))
             except Exception:
                 backend_ready = False

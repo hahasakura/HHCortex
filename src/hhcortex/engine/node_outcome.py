@@ -59,6 +59,15 @@ ERR_WORKSPACE_CONTROL_CONFIGURATION = "工作区控制通道配置错误"
 
 _RUN_RECOVERY_NONE = getattr(domain_constants, "RunRecoveryNone", "none")
 
+SANDBOX_INTERRUPT_MAX_RETRIES = 5
+SANDBOX_INTERRUPT_BACKOFF_CAP_SECONDS = 30.0
+
+
+def sandbox_interrupt_backoff_seconds(retry_number: int) -> float:
+    """Exponential backoff for resumable sandbox interruptions: 1s, 2s, 4s, 8s, 16s (capped at 30s)."""
+    exponent = max(int(retry_number) - 1, 0)
+    return float(min(2 ** exponent, SANDBOX_INTERRUPT_BACKOFF_CAP_SECONDS))
+
 
 class NodeArtifactCommitError(RuntimeError):
     def __init__(self) -> None:
@@ -575,17 +584,49 @@ class NodeOutcomeMixin:
             )
 
     async def requeue_interrupted_node(
-        self, run_id: str, node_id: str, attempt: int, generation: int
+        self, run_id: str, node_id: str, attempt: int, generation: int, err: Any = None
     ) -> None:
+        error_text = str(err or "").strip()[:400]
+
         def mutate(r: Any) -> None:
             nr = (r.nodes or {}).get(node_id)
             if not should_commit_node_outcome(r, nr, generation, attempt, False):
                 return
             if nr.status not in ("running", "pending_input"):
                 return
-            reset_node_for_resume(r, nr, "沙箱执行中断，等待恢复")
+            retries = int(getattr(nr, "interrupt_retries", 0) or 0) + 1
+            nr.interrupt_retries = retries
+            if error_text:
+                nr.interrupt_error = error_text
+            if retries > SANDBOX_INTERRUPT_MAX_RETRIES:
+                nr.status = "failed"
+                nr.activity = ""
+                nr.next_retry_at = None
+                nr.failure_kind = "sandbox_interrupt"
+                nr.error = (
+                    f"沙箱连续中断 {retries} 次，已停止重试"
+                    + (f"：{error_text}" if error_text else "")
+                )
+                nr.finished_at = dt.datetime.now(dt.UTC)
+                self.event(r, node_id, "node.failed", nr.error)
+                return
+            delay = sandbox_interrupt_backoff_seconds(retries)
+            nr.next_retry_at = dt.datetime.now(dt.UTC) + dt.timedelta(seconds=delay)
+            reset_node_for_resume(
+                r,
+                nr,
+                f"沙箱执行中断，等待恢复（第 {retries}/{SANDBOX_INTERRUPT_MAX_RETRIES} 次，"
+                f"{int(delay)} 秒后重试）",
+            )
             r.status = "running"
-            self.event(r, node_id, "node.interrupted", "执行中断，节点已挂起等待恢复")
+            self.event(
+                r,
+                node_id,
+                "node.interrupted",
+                f"执行中断，节点已挂起等待恢复（第 {retries}/{SANDBOX_INTERRUPT_MAX_RETRIES} 次，"
+                f"{int(delay)} 秒后重试）"
+                + (f"：{error_text}" if error_text else ""),
+            )
 
         await self.update_run(run_id, mutate)
 

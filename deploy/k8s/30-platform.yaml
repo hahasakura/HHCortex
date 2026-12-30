@@ -38,6 +38,8 @@ data:
   HHCORTEX_KUBE_CPU_LIMIT: "2"
   HHCORTEX_KUBE_MEMORY_REQUEST: "256Mi"
   HHCORTEX_KUBE_MEMORY_LIMIT: "4Gi"
+  # 首次拉取/解压大镜像可能耗时数分钟，给足等待时间避免超时删 Pod 后反复重拉：
+  HHCORTEX_KUBE_WAIT_READY_TIMEOUT: "900s"
   # 沙箱运行时镜像（node:22-bookworm + codex/claude-code/codebuddy/opencode/pi/dsh），已预热到 k8s-node02：
   AGENTFLOW_ISOLATED_IMAGE: "crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-sandbox-0.4.5-20261229"
   # 浏览器镜像需另行构建推送并预热后再启用：
@@ -131,7 +133,7 @@ spec:
       terminationGracePeriodSeconds: 150
       initContainers:
         - name: prepare-data
-          image: crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261230-node-codex@sha256:05ca4d82466e4344dd054a5b5cadd6a5bd0f00a4aed3614a036c0346fc45b1a0
+          image: crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261230-sandbox-ready2@sha256:18aea5ce1c040d448031958cdb26ab97c1a3a3124f3d593aa2110d32f5f81f17
           imagePullPolicy: IfNotPresent
           command:
             - sh
@@ -142,7 +144,7 @@ spec:
               mountPath: /data
       containers:
         - name: platform
-          image: crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261230-node-codex@sha256:05ca4d82466e4344dd054a5b5cadd6a5bd0f00a4aed3614a036c0346fc45b1a0
+          image: crpi-y7ypcn8steiy6w0b.cn-shenzhen.personal.cr.aliyuncs.com/mlike_images/mlike_re:hhcortex-0.4.5-20261230-sandbox-ready2@sha256:18aea5ce1c040d448031958cdb26ab97c1a3a3124f3d593aa2110d32f5f81f17
           imagePullPolicy: IfNotPresent
           command: ["agentflow"]
           args:
@@ -189,7 +191,7 @@ spec:
               path: /api/health?ready=1
               port: http
             periodSeconds: 5
-            timeoutSeconds: 5
+            timeoutSeconds: 10
           livenessProbe:
             httpGet:
               path: /api/health

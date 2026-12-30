@@ -74,7 +74,7 @@ def test_missing_configured_executable_is_error(tmp_path: Any, monkeypatch: pyte
 
 
 def test_container_ready_runs_version_and_caches(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    exe = _make_exec(tmp_path, "agentflow-kubernetes")
+    exe = _make_exec(tmp_path, "docker")
     monkeypatch.setenv("AGENTFLOW_CONTAINER_COMMAND", exe)
     calls: list[list[str]] = []
 
@@ -87,6 +87,21 @@ def test_container_ready_runs_version_and_caches(tmp_path: Any, monkeypatch: pyt
     assert cc.container_ready(timeout=1.0) is True
     assert len(calls) == 1
     assert calls[0] == [exe, "version", "--format", "{{.Server.Version}}"]
+
+
+def test_container_ready_kubernetes_checks_executable_without_spawning(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exe = _make_exec(tmp_path, "agentflow-kubernetes")
+    monkeypatch.setenv("AGENTFLOW_CONTAINER_COMMAND", exe)
+
+    def fake_run(argv: list[str], **kwargs: Any) -> Any:
+        raise AssertionError("kubernetes readiness must not spawn the adapter")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert cc.container_ready(timeout=1.0) is True
+    monkeypatch.setenv("AGENTFLOW_CONTAINER_COMMAND", str(tmp_path / "missing"))
+    assert cc.container_ready(timeout=1.0) is False
 
 
 def test_terminal_command_uses_factory_and_passes_kube_env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:

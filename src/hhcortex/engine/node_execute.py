@@ -168,6 +168,18 @@ _HUMAN_GATE_DETAIL_LIMIT = 300
 _SCRIPT_TIMEOUT_NONE = None
 
 
+def _node_retry_wait_seconds(nr: Any, now: dt.datetime) -> float:
+    """Seconds until a pending node's interrupt backoff expires."""
+    if nr is None or getattr(nr, "status", "") != "pending":
+        return 0.0
+    retry_at = getattr(nr, "next_retry_at", None)
+    if not isinstance(retry_at, dt.datetime):
+        return 0.0
+    if retry_at.tzinfo is None:
+        retry_at = retry_at.replace(tzinfo=dt.UTC)
+    return max((retry_at - now).total_seconds(), 0.0)
+
+
 # --- Pure helpers ---
 
 
@@ -923,10 +935,14 @@ class NodeExecuteMixin:
                     await self.update_run_at(run_id, False, _apply_skips)
                     continue
                 ready: list[Any] = []
+                now = utcnow()
                 with inflight_mu:
                     for node in ready_nodes(wf, r):
-                        if not inflight.get(node.id):
-                            ready.append(node)
+                        if inflight.get(node.id):
+                            continue
+                        if _node_retry_wait_seconds((r.nodes or {}).get(node.id), now) > 0:
+                            continue
+                        ready.append(node)
                     running = len(inflight)
                 if not ready and running > 0:
                     orphan_running_ticks = 0
@@ -1054,7 +1070,16 @@ class NodeExecuteMixin:
                             continue
                     else:
                         orphan_running_ticks = 0
-                    await sleep_seconds(0.08)
+                    retry_waits = [
+                        _node_retry_wait_seconds(nr, now)
+                        for nr in (r.nodes or {}).values()
+                        if nr is not None
+                    ]
+                    retry_waits = [wait for wait in retry_waits if wait > 0]
+                    if retry_waits:
+                        await sleep_seconds(min(max(min(retry_waits), 0.1), 5.0))
+                        continue
+                    await sleep_seconds(_RETRY_SLEEP)
                     continue
                 orphan_running_ticks = 0
                 for node in ready:
@@ -1204,9 +1229,13 @@ class NodeExecuteMixin:
             r.status = "running"
             nr.status = "running"
             nr.recovery_state = ""
-            if not continuing_interrupted_attempt(nr):
+            continuing = continuing_interrupted_attempt(nr)
+            nr.next_retry_at = None
+            if not continuing:
                 nr.attempt = (nr.attempt or 0) + 1
                 nr.output = ""
+                nr.interrupt_retries = 0
+                nr.interrupt_error = ""
             attempt_holder["value"] = nr.attempt or 0
             nr.started_at = utcnow()
             nr.gate_result = None
@@ -1263,7 +1292,7 @@ class NodeExecuteMixin:
             if is_sandbox_interrupt(err):
                 await maybe_await(
                     self.requeue_interrupted_node(
-                        run_id, node.id, execution_attempt, execution_generation
+                        run_id, node.id, execution_attempt, execution_generation, err
                     )
                 )
                 return
@@ -2837,7 +2866,7 @@ class NodeExecuteMixin:
                     if not _ctx_cancelled(ctx):
                         await maybe_await(
                             self.requeue_interrupted_node(
-                                run_id, node.id, execution_attempt, execution_generation
+                                run_id, node.id, execution_attempt, execution_generation, err
                             )
                         )
                     return

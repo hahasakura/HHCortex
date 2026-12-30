@@ -159,8 +159,20 @@ def container_available() -> bool:
     return shutil.which(executable) is not None
 
 
+def _executable_ready(executable: str) -> bool:
+    if os.sep in executable or (os.altsep and os.altsep in executable):
+        return os.path.isfile(executable) and os.access(executable, os.X_OK)
+    return shutil.which(executable) is not None
+
+
 def container_ready(timeout: float = 3.0) -> bool:
-    """Probe the configured container backend with ``version`` (cached 60s)."""
+    """Probe the configured container backend and cache the result for 60s.
+
+    Docker needs the daemon ``version`` probe. The Kubernetes adapter is a
+    local Python CLI whose startup is expensive (seconds under CPU pressure),
+    so readiness only verifies that its executable is present; actual cluster
+    API failures surface when a sandbox operation is attempted.
+    """
     try:
         backend = container_backend()
         executable = container_executable()
@@ -173,18 +185,21 @@ def container_ready(timeout: float = 3.0) -> bool:
         if cached is not None and now - cached[0] < _READY_TTL_SECONDS:
             return cached[1]
     ok = False
-    try:
-        completed = subprocess.run(
-            [executable, "version", "--format", "{{.Server.Version}}"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=timeout,
-            check=False,
-        )
-        ok = completed.returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        ok = False
+    if backend == BACKEND_KUBERNETES:
+        ok = _executable_ready(executable)
+    else:
+        try:
+            completed = subprocess.run(
+                [executable, "version", "--format", "{{.Server.Version}}"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
+                check=False,
+            )
+            ok = completed.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
     with _ready_lock:
         _ready_cache[key] = (time.monotonic(), ok)
     return ok

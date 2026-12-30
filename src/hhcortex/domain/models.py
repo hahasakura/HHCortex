@@ -9129,6 +9129,9 @@ class NodeRun:
     legacy_routing_replay: bool = False
     usage_stream_cursors: dict[str, TokenUsage] = field(default_factory=dict)
     usage_pending: dict[str, TokenUsage] = field(default_factory=dict)
+    interrupt_retries: int = 0
+    next_retry_at: dt.datetime | None = None
+    interrupt_error: str = ""
 
     def to_wire(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -9163,6 +9166,9 @@ class NodeRun:
         if self.legacy_routing_replay: out['legacyRoutingReplay'] = self.legacy_routing_replay
         if self.usage_stream_cursors: out['usageStreamCursors'] = ({k: _wire_struct(vs) for k, vs in self.usage_stream_cursors.items()} if self.usage_stream_cursors is not None else None)
         if self.usage_pending: out['usagePending'] = ({k: _wire_struct(vs) for k, vs in self.usage_pending.items()} if self.usage_pending is not None else None)
+        if self.interrupt_retries != 0: out['interruptRetries'] = self.interrupt_retries
+        if self.next_retry_at is not None: out['nextRetryAt'] = _wire_time_opt(self.next_retry_at)
+        if self.interrupt_error != "": out['interruptError'] = self.interrupt_error
         return out
 
     @classmethod
@@ -9203,6 +9209,9 @@ class NodeRun:
             legacy_routing_replay=_dec_bool(_get(data, 'legacyRoutingReplay')),
             usage_stream_cursors=_dec_struct_map(TokenUsage, _get(data, 'usageStreamCursors')),
             usage_pending=_dec_struct_map(TokenUsage, _get(data, 'usagePending')),
+            interrupt_retries=_dec_int(_get(data, 'interruptRetries')),
+            next_retry_at=_parse_time(_get(data, 'nextRetryAt')),
+            interrupt_error=_dec_string(_get(data, 'interruptError')),
         )
         return obj
 

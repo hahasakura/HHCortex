@@ -243,6 +243,8 @@ async def conversation_scope(
     user_id: int = 0,
 ) -> tuple[int, bool]:
     shared = await _repo_value(handler, ("shared_assistant_session", "SharedAssistantSession"), session_id)
+    if isinstance(shared, tuple):
+        shared = shared[0] if len(shared) >= 2 and shared[0] is not None and shared[1] else None
     if shared is not None:
         run = await _repo_value(handler, ("run_state", "RunState"), getattr(shared, "run_id", ""))
         run_project = ""

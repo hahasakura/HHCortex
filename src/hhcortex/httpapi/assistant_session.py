@@ -641,6 +641,8 @@ class AssistantSessionMixin:
             return gh.json_response({"error": str(err)}, 403)
         repo = handler_repo(self)
         shared = await _sub(repo, ("shared_assistant_session", "SharedAssistantSession"), ident, default=None)
+        if isinstance(shared, tuple):
+            shared = shared[0] if len(shared) >= 2 and shared[0] is not None and shared[1] else None
         if shared is not None:
             return gh.json_response({"error": "共享 LOOP 会话不能个人归档"}, 403)
         try:
